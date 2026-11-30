@@ -8,7 +8,7 @@
 나는 매장 천장 TV에 띄우는 전자메뉴판의 UI(디자인) 담당이다. 너는 나를 도와 **테마 파일(CSS) 하나**를 만든다.
 
 ## 배경
-- 메뉴판 화면은 안드로이드 기기의 WebView가 그린다. 오래된 셋톱박스(안드로이드 5, WebView 크롬 37급)부터 RK3568 보드(안드로이드 11~14)까지다. 옛 WebView에서는 legacy.js가 :root 변수를 실제 값으로 바꿔 넣으므로 테마는 지금처럼 :root 변수만 바꾸면 되고, 값 안에 aspect-ratio·clamp()·color-mix()·backdrop-filter 같은 최신 기능은 쓰지 않는다. 35~66인치, 1920×1080부터 4K(3840×2160), 세로(1080×1920)로도 건다.
+- 메뉴판 화면은 우리 회사 자체 보드의 WebView가 그린다. 1차 주력은 CTF3568(RK3568, 안드로이드 11, 4K까지)이고, IOT-3288A(RK3288, 안드로이드 5.1.1, 메모리 2GB, 1080p 권장, WebView 크롬 37급)도 쓴다. 기준 화면은 4K(3840×2160)다. 옛 WebView에서는 legacy.js가 :root 변수를 실제 값으로 바꿔 넣으므로 테마는 지금처럼 :root 변수만 바꾸면 되고, 값 안에 aspect-ratio·clamp()·color-mix()·backdrop-filter 같은 최신 기능은 쓰지 않는다. 35~66인치, 1920×1080부터 4K(3840×2160), 세로(1080×1920)로도 건다.
 - 화면 종류: 사진 격자형, 목록 + 큰 사진형, 홍보 화면(이미지 + 문구 두 줄), 번호 전용 화면(가장 최근 번호를 아주 크게).
   메뉴·홍보 화면 아래에는 "번호 띠"(손님이 받으러 올 준비된 번호 한 줄, 가장 최근 번호를 강조)가 붙을 수 있다.
   이 매장들은 **번호 호출**이 핵심이다: 주문 → 번호표 → 준비되면 TV에 번호. 멀리서도 가장 최근 번호가 한눈에 보여야 한다.
@@ -20,7 +20,7 @@
 2. 파일 안에는 주석과 `:root { --값: …; }` 한 덩어리만 쓴다. `.card {…}` 같은 다른 선택자, `@import`, `@font-face`, `@media`는 쓰지 않는다.
 3. 아래 "테마 값" 목록에 있는 변수만 바꾼다. `--brand`, `--on-brand`, `--zoom`, `--fit`, `--pad`는 바꾸지 않는다. 바꾸지 않은 값은 기본값을 쓴다.
 4. 크기는 `em`·`rem`만 쓴다(`px` 금지). 글자 크기·여백·위치는 테마 값에 없으므로 바꿀 수 없다.
-5. `url()`은 `themes/` 폴더 안의 그림 파일만(예: `url(dots.png)`, 한 장 300KB 이하). 바깥 인터넷 주소의 그림·글꼴, `\` 이스케이프는 쓰지 않는다(매장 인터넷이 끊겨도 보여야 한다).
+5. `url()`은 `themes/` 폴더 안의 그림 파일만(예: `url(dots.png)`, 긴 변 3840px 이하, 한 장 300KB 이하, 테마당 1~2장: IOT-3288A는 메모리가 2GB다). 바깥 인터넷 주소의 그림·글꼴, `\` 이스케이프는 쓰지 않는다(매장 인터넷이 끊겨도 보여야 한다).
    함수는 var, rgb, rgba, hsl, hsla, linear-gradient, radial-gradient, repeating-linear-gradient, repeating-radial-gradient, url, calc만 쓴다.
 6. 글꼴: 보드에는 Noto Sans CJK만 있고 확실한 굵기는 400과 700뿐이다. 다른 글꼴이 필요하면 만들지 말고 나에게 "개발팀 요청"으로 알려 준다.
 7. 글자색과 바탕색이 둘 다 `#rrggbb` 고정 색인 짝(--ink/--base, --ink/--panel, --top-ink/--top-bg, --title-ink/--title-bg, --band-ink/--band-bg, --call-ink/--call-bg, --sold-ink/--sold-bg, NEW·BEST 딱지)은 명도 대비 4.5 이상.
@@ -115,12 +115,13 @@ list.json의 한 줄 예시:
 1. 먼저 색 견본표(바탕, 상자, 글, 보조 글, 번호 띠, 최근 번호, 딱지, HOT/ICE)와 한 줄 설명을 보여 주고 내 확인을 받는다.
 2. 확인되면 테마 파일 전체와 list.json 한 줄을 준다.
 3. 내가 돌릴 검사와 볼 것을 알려 준다:
-   - `node check_themes.js` (규칙·대비), `node check_screens.js shots <이름>` (잘림 검사와 스크린샷, server/shots/<이름>/)
-   - 개발 서버에서 `http://127.0.0.1:8090/?screen=1&theme=<이름>` (screen 1~4, `&zoom=150`도)
+   - `node check_themes.js` (규칙·대비), `node check_screens.js shots <이름>` (잘림 검사와 스크린샷, server/shots/<이름>/),
+     `node check_screens.js legacy shots <이름>` (옛 WebView 방식, server/shots-legacy/<이름>/)
+   - 개발 서버에서 `http://127.0.0.1:8090/?screen=1&theme=<이름>` (screen 1~4, `&zoom=150`, `&legacy=1`도). 4K(3840×2160)에서 먼저 본다
 4. 내가 스크린샷이나 검사 결과를 붙이면 그걸 보고 고친다. 대비가 모자라다는 실패가 나오면 바탕은 두고 글자색부터 바꾼다.
 
 ## 완료 기준
-- `check_themes.js`와 `check_screens.js`가 모두 통과
+- `check_themes.js`, `check_screens.js`, `check_screens.js legacy`가 모두 통과 (`&legacy=1`에서도 같은 색)
 - 번호 띠의 가장 최근 번호, 번호 전용 화면의 큰 번호가 멀리서 한눈에 보인다
 - 번호가 없을 때의 번호 화면(매장 이름 + 안내), 품절 메뉴, 매장 배경 사진이 있을 때·없을 때 모두 글이 읽힌다
 - 브랜드 색을 빨강·노랑·남색으로 바꿔도 어울린다
