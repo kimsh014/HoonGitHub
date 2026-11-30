@@ -80,11 +80,11 @@ function checkPrivateIP() {
 async function main(dir) {
   checkPrivateIP()
   // ── 첫 설치는 POS기 앞에서만 (R-14), 로그인 화면의 "이 서버: ○○" (M-41) ──
-  assert.deepStrictEqual(await ok('설치 전 서버 정보', 'GET', '/api/menuboard/server-info'), { storeName: null, stores: 0, devices: 0 })
+  assert.deepStrictEqual(await ok('설치 전 서버 정보', 'GET', '/api/menuboard/server-info'), { storeName: null, stores: 0, devices: 0, settledDevices: 0, items: 0 })
   if (lanIP) await fails('매장 와이파이에서 첫 설치', 403, 'POST', '/api/menuboard/setup', { email: 'guest@menu.test', password: 'password-1234', storeName: '손님가게' }, {}, `http://${lanIP}:${PORT}`)
   await fails('다른 사이트에서 첫 설치', 403, 'POST', '/api/menuboard/setup', { email: 'guest@menu.test', password: 'password-1234', storeName: '손님가게' }, { Origin: 'http://evil.example' })
   await ok('첫 설치', 'POST', '/api/menuboard/setup', { email: 'owner@menu.test', password: 'password-1234', storeName: '안전가게' })
-  assert.deepStrictEqual(await ok('서버 정보', 'GET', '/api/menuboard/server-info'), { storeName: '안전가게', stores: 1, devices: 0 })
+  assert.deepStrictEqual(await ok('서버 정보', 'GET', '/api/menuboard/server-info'), { storeName: '안전가게', stores: 1, devices: 0, settledDevices: 0, items: 0 })
   const login = await ok('로그인', 'POST', '/api/collections/users/auth-with-password', { identity: 'owner@menu.test', password: 'password-1234' })
   const owner = auth(login.token)
   const sid = login.record.store

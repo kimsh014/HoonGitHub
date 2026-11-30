@@ -73,7 +73,7 @@ B. 수정 화면 일곱 개 (매장 POS의 큰 화면과 폰 화면 모두에서
 - login(email, password) : { kind, storeId }를 돌려줌. kind는 hq·franchise·independent 중 하나.
   로그인은 이 기기(브라우저)에 저장되어 아래 저장 함수들이 쓴다.
 - session() : 이 기기에 저장된 로그인 { kind, storeId } 또는 null. 수정 화면을 열 때 로그인 화면을 건너뛸지 정한다.
-  열 때 서버에 로그인 연장을 청한다. 로그인이 끝났으면(30일 넘게 안 씀, 비밀번호 바뀜) null이 오니 "로그인이 끝났습니다. 다시 로그인해 주세요."를 띄운다.
+  열 때 서버에 로그인 연장을 청한다. 로그인이 끝났으면(30일 넘게 안 씀, 비밀번호 바뀜) null이 오니 "로그인이 끝났습니다(다른 기기에서 \"다른 기기 모두 로그아웃\"을 눌렀거나 비밀번호가 바뀌었거나 오래 안 썼습니다). 다시 로그인해 주세요."를 띄운다(M-46).
   서버에 닿지 못하면 저장된 로그인을 그대로 돌려준다. login·session을 부른 화면은 열려 있는 동안 1시간마다 저절로 연장된다.
 - logout() : 이 기기의 로그인을 지운다.
 - saveItem(storeId, item) : 메뉴 추가·수정. 저장한 메뉴의 id를 돌려준다.
@@ -99,7 +99,7 @@ B. 수정 화면 일곱 개 (매장 POS의 큰 화면과 폰 화면 모두에서
 - health() : 서버 상태 { ok: true, behindSeconds }. 로그인 없이 된다. 수정 화면이 15초마다 불러, 실패(err.network)하면
   맨 위에 크게 "서버가 꺼져 있습니다", behindSeconds가 0이 아니면 "POS기 시계가 N시간 과거로 가 있습니다"를 띄운다.
 - confirmClock() : 시계 경고 지우기("시계가 맞습니다" 단추). 로그인 필요.
-- serverInfo() : { storeName, stores, devices(등록된 TV 수) }. 로그인 없이 된다. 로그인 화면 맨 위에 "이 서버: ○○"(설치 전이면 storeName이 null).
+- serverInfo() : { storeName, stores, devices(등록된 TV 수), settledDevices(등록 1시간 넘은 TV 수), items(메뉴 수) }. 로그인 없이 된다. 로그인 화면 맨 위에 "이 서버: ○○"(설치 전이면 storeName이 null).
 - notices() : 로그인한 계정의 알림 { passwordResetAt }(없으면 {}). passwordResetAt(밀리초)이 있으면 POS기에서 비밀번호가 바뀐 것이니
   "○월 ○일 ○시 POS기에서 비밀번호가 바뀌었습니다. 연동 키도 새로 만들까요?"를 띄운다. noticesSeen()으로 지운다.
 - sessions() : 이 계정으로 로그인한 기기 [{ device: '안드로이드 · 크롬', ip, lastUsed(밀리초), current(지금 이 기기) }], 최근 순. 로그인 필요.

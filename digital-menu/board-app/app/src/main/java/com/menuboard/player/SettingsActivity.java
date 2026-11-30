@@ -31,7 +31,7 @@ public class SettingsActivity extends Activity {
     private SharedPreferences prefs;
     private EditText server, screen, zoom, rotation, brightness;
     /** 메뉴판이 찾은 새 POS기 주소(B-48). 있으면 서버 주소 칸에 미리 넣고 저장 버튼에서 시작한다. */
-    static final String EXTRA_SUGGEST = "suggestServer", EXTRA_SUGGEST_NAME = "suggestName";
+    static final String EXTRA_SUGGEST = "suggestServer", EXTRA_SUGGEST_NAME = "suggestName", EXTRA_SUGGEST_NO_MENU = "suggestNoMenu";
     private TextView status;
     private Button overlay, unknown;
 
@@ -64,8 +64,12 @@ public class SettingsActivity extends Activity {
         String suggest = getIntent().getStringExtra(EXTRA_SUGGEST);
         if (suggest != null && suggest.matches("[0-9.]+:[0-9]+")) {
             String name = getIntent().getStringExtra(EXTRA_SUGGEST_NAME);
-            text(l, "새로 설치한 POS기" + (name == null || name.isEmpty() ? "" : " '" + name + "'") + "(" + suggest + ")를 찾았습니다. "
-                    + "우리 매장 POS기가 맞을 때만 [저장하고 메뉴판 보기]를 누르세요. 모르면 바꾸지 말고 뒤로 가서 A/S에 알려 주세요.", 18);
+            boolean noMenu = getIntent().getBooleanExtra(EXTRA_SUGGEST_NO_MENU, false);
+            TextView t = text(l, "새로 설치한 POS기" + (name == null || name.isEmpty() ? "" : " '" + name + "'") + "(" + suggest + ")를 찾았습니다. "
+                    + "우리 매장 POS기가 맞을 때만 [저장하고 메뉴판 보기]를 누르세요. 모르면 바꾸지 말고 뒤로 가서 A/S에 알려 주세요."
+                    + (noMenu ? " 새 POS기에 메뉴가 아직 없습니다: 옮기면 메뉴판이 비어 보이니, 사장님이 메뉴를 먼저 넣은 뒤에 옮기세요." : ""), 20);
+            l.removeView(t);
+            l.addView(t, 0); // 맨 위에(M-47)
             server.setText(suggest);
         } else {
             suggest = null;

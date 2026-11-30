@@ -45,7 +45,10 @@ async function main() {
 
   // ── TV 등록과 보고 ──
   const reg = await ok('등록', 'POST', '/api/menuboard/devices/register', { model: 'RK3568', version: '1.2' })
-  assert.strictEqual((await ok('TV 있는 서버 정보', 'GET', '/api/menuboard/server-info')).devices, 1) // 옆 가게처럼 TV가 있는 서버는 새 POS기로 제안하지 않는다(B-51)
+  const infoNow = await ok('TV 있는 서버 정보', 'GET', '/api/menuboard/server-info')
+  assert.strictEqual(infoNow.devices, 1) // 옆 가게처럼 TV가 있는 서버는 새 POS기로 제안하지 않는다(B-51)
+  assert.strictEqual(infoNow.settledDevices, 0, '방금 등록한 TV는 1시간 동안 settled가 아님(B-48: 나머지 TV에도 제안)')
+  assert.strictEqual(typeof infoNow.items, 'number')
   assert.strictEqual(reg.store, sid)
   assert.match(reg.token, /^mbdev_/)
   const tv = dev(reg.token)

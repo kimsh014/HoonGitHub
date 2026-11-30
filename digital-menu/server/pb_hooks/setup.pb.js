@@ -53,6 +53,11 @@ routerAdd("GET", "/api/menuboard/store", (e) => {
 routerAdd("GET", "/api/menuboard/server-info", (e) => {
   const stores = e.app.findRecordsByFilter("stores", "kind != 'franchise'", "", 2, 0)
   // devices: 이 서버에 등록된 TV 수. TV는 0대인 서버(백업 없이 새로 깐 POS기)만 "새 POS기"로 제안한다(B-48, B-51).
+  // settledDevices: 등록한 지 1시간 넘은 TV 수. 새 서버로 한 대가 먼저 옮겨 가도 나머지 TV에 제안이 계속 뜨게(B-48)
+  // items: 메뉴 수. 0이면 TV가 "새 POS기에 메뉴가 아직 없습니다"를 함께 알린다(M-45)
+  const hourAgo = new Date(Date.now() - 3600 * 1000).toISOString().replace("T", " ")
   return e.json(200, { storeName: stores.length === 1 ? stores[0].getString("name") : null, stores: stores.length,
-    devices: e.app.countRecords("devices") })
+    devices: e.app.countRecords("devices"),
+    settledDevices: e.app.countRecords("devices", $dbx.exp("created < {:t}", { t: hourAgo })),
+    items: e.app.countRecords("items") })
 })
