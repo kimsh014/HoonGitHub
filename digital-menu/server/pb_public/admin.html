@@ -83,6 +83,7 @@ img{height:3rem;vertical-align:middle}
   <section><h2>메뉴</h2><div id="items"></div></section>
   <section><h2>화면 구성</h2><div id="screens"></div></section>
   <section><h2>POS·키오스크 연동</h2><div id="pos"></div></section>
+  <p id="lastReset" class="note" hidden></p>
   <button id="logout">로그아웃</button>
 </div>
 
@@ -302,10 +303,12 @@ function failed(err, what) {
 
 // ── 서버 상태: 15초마다 확인 (B-11 서버 꺼짐, B-13 POS기 시계) ──
 var HEALTH_EVERY_MS = 15000
+var clockGap = 0 // 서버 시계 - 이 기기 시계(초). 폰과 POS기 시계가 어긋나도 끊긴 TV를 맞게 알리려고
 function showDown(down) { $('down').hidden = !down }
 function checkHealth() {
   return api.health().then(function (h) {
     showDown(false)
+    if (typeof h.now === 'number') clockGap = (h.now - Date.now()) / 1000
     var behind = h.behindSeconds || 0
     $('clock').hidden = !behind
     if (behind) $('clockText').textContent = 'POS기 시계가 ' + aboutTime(behind) + ' 과거로 가 있습니다'
@@ -328,7 +331,7 @@ function hhmm(sec) {
   return d.getHours() + ':' + ('0' + d.getMinutes()).slice(-2)
 }
 function drawTvDown() {
-  var now = Date.now() / 1000
+  var now = Date.now() / 1000 + clockGap // 서버(POS기) 시계 기준으로 잰다(lastSeen이 서버 시계라서)
   var down = (devices || []).filter(function (d) {
     return d.lastSeen && now - d.lastSeen > TV_DOWN_SECONDS && now - d.lastSeen < TV_FORGET_SECONDS
   })
@@ -342,9 +345,13 @@ function drawTvDown() {
 // ── POS기에서 비밀번호가 바뀜 (R-13) ──
 function drawNotice() {
   api.notices().then(function (n) {
-    if (!n.passwordResetAt) { $('notice').hidden = true; return }
+    if (!n.passwordResetAt) { $('notice').hidden = true; $('lastReset').hidden = true; return }
     var d = new Date(n.passwordResetAt)
     var when = (d.getMonth() + 1) + '월 ' + d.getDate() + '일 ' + d.getHours() + '시 ' + d.getMinutes() + '분'
+    // 봤어도 늘 작게 남긴다: 바꾼 사람이 먼저 알림을 지워도 사장님이 볼 수 있게
+    $('lastReset').hidden = false
+    $('lastReset').textContent = 'POS기에서 비밀번호를 마지막으로 바꾼 때: ' + when + '. 직접 바꾼 것이 아니면 비밀번호와 연동 키를 다시 만드세요.'
+    if (n.seen) { $('notice').hidden = true; return }
     function seen(text) {
       return api.noticesSeen().then(function () { $('notice').hidden = true; if (text) say(text) }, function (err) { failed(err, '알림 지우기') })
     }
@@ -355,8 +362,7 @@ function drawNotice() {
         button('연동 키 새로 만들기', function () {
           $('pos').scrollIntoView()
           var make = $('pos').querySelector('button')
-          if (make) make.click()
-          seen()
+          if (make) make.click() // 키를 실제로 만들면 drawPos가 알림을 지운다
         }),
         button('괜찮습니다', function () { seen('알림을 지웠습니다.') }),
       ]),
@@ -425,9 +431,11 @@ function plainItems() {
 // { shown: [화면], noPhoto: [화면], over: [{ screen, pos }] }
 function placement(draft) {
   var key = draft.id || '__new'
-  var items = plainItems().filter(function (m) { return m.id !== key })
   var me2 = { id: key, sectionId: draft.sectionId, order: draft.order == null ? 0 : draft.order, hasPhoto: !!draft.hasPhoto }
-  items.push(me2)
+  // 고친 메뉴는 원래 자리에 둔다. 순서 번호가 같으면 TV(index.html)도 서버가 준 차례를 지키므로(M-38)
+  var items = plainItems(), at = -1
+  items.forEach(function (m, i) { if (m.id === key) at = i })
+  if (at >= 0) items[at] = me2; else items.push(me2)
   var r = { shown: [], noPhoto: [], over: [] }
   screensWith(draft.sectionId).forEach(function (s) {
     if (s.type === 'grid' && !me2.hasPhoto) return r.noPhoto.push(s)
@@ -470,6 +478,7 @@ function drawPos() {
       make.disabled = false
       shown.value = key
       shown.select()
+      if (!$('notice').hidden) api.noticesSeen().then(function () { $('notice').hidden = true }, function () {})
       say('연동 키를 만들었습니다. 지금 복사해 POS·키오스크와 번호 호출 키패드 설정에 넣어 주세요.')
     }).catch(function (err) { make.disabled = false; say('실패: ' + err.message) })
   })

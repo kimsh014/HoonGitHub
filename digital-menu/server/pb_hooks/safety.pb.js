@@ -92,13 +92,13 @@ routerAdd("POST", "/api/menuboard/local-reset", (e) => {
   return e.json(200, { email: user.email() })
 })
 
-// 로그인한 계정에 남은 알림(R-13). { passwordResetAt: ms } — POS기에서 비밀번호가 바뀐 시각. 없으면 {}.
+// 로그인한 계정에 남은 알림(R-13). { passwordResetAt: ms, seen: 봤는지 } — POS기에서 비밀번호가 마지막으로 바뀐 시각. 없으면 {}.
 routerAdd("GET", "/api/menuboard/notices", (e) => {
   const lib = require(`${__hooks}/safety_lib.js`)
   return e.json(200, lib.noticesFor(e.app, e.auth.id))
 }, $apis.requireAuth("users"))
 
-// 알림을 봤다(지운다).
+// 알림을 봤다(seen 표시, 시각은 남긴다).
 routerAdd("POST", "/api/menuboard/notices/seen", (e) => {
   const lib = require(`${__hooks}/safety_lib.js`)
   lib.clearNotices(e.app, e.auth.id)

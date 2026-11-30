@@ -133,7 +133,8 @@ async function main(dir) {
   assert.ok(notices.passwordResetAt > Date.now() - 60000, `비밀번호 바뀜 알림이 없음: ${JSON.stringify(notices)}`)
   await fails('로그인 없이 알림', 401, 'GET', '/api/menuboard/notices')
   await ok('알림 확인', 'POST', '/api/menuboard/notices/seen', null, auth(relogin.token))
-  assert.deepStrictEqual(await ok('알림', 'GET', '/api/menuboard/notices', null, auth(relogin.token)), {})
+  const after = await ok('알림', 'GET', '/api/menuboard/notices', null, auth(relogin.token))
+  assert.ok(after.seen === true && after.passwordResetAt === notices.passwordResetAt, `확인한 뒤에도 바뀐 시각은 남아야 함: ${JSON.stringify(after)}`)
 
   // ── 번호 순서는 서버 일련번호(seq) (B-13). 보낸 seq는 무시한다 ──
   const me2 = auth(relogin.token)

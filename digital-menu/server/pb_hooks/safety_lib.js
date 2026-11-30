@@ -178,7 +178,7 @@ function allowPublic() {
 
 // ── POS기에서 비밀번호를 바꾼 기록 (R-13) ──
 // reset.html로 비밀번호를 바꾸면 그 계정 id와 시각을 pb_data/menuboard_notices.json에 남긴다.
-// 수정 화면은 로그인한 뒤 이 기록을 읽어 "○월 ○일 ○시 POS기에서 비밀번호가 바뀌었습니다"를 띄우고, 확인하면 지운다.
+// 수정 화면은 로그인한 뒤 이 기록을 읽어 "○월 ○일 ○시 POS기에서 비밀번호가 바뀌었습니다"를 띄우고, 확인하면 seen 표시를 한다.
 function noticeFile(app) {
   return app.dataDir() + "/menuboard_notices.json"
 }
@@ -201,9 +201,11 @@ function notePasswordReset(app, userId) {
 function noticesFor(app, userId) {
   return readNotices(app)[userId] || {}
 }
+// 봤다고 표시한다. 시각은 지우지 않는다: 수정 화면이 "마지막으로 POS기에서 비밀번호를 바꾼 때"를 계속 보여 준다.
+// (바꾼 사람이 먼저 로그인해 알림을 지워도 사장님이 나중에 볼 수 있게)
 function clearNotices(app, userId) {
   const n = readNotices(app)
-  if (n[userId]) { delete n[userId]; writeNotices(app, n) }
+  if (n[userId] && !n[userId].seen) { n[userId].seen = true; writeNotices(app, n) }
 }
 
 module.exports = {
