@@ -1,13 +1,16 @@
 package com.menuboard.player;
 
+import android.Manifest;
 import android.content.Context;
+import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Environment;
 import android.os.storage.StorageManager;
 import android.os.storage.StorageVolume;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -25,6 +28,7 @@ import java.util.Map;
  *   restart=yes       (적용 뒤 앱 다시 켜기)
  *
  * 안드로이드 11+ 에서 다른 앱이 만든 파일을 읽으려면 '모든 파일 접근' 권한이 있어야 한다(설치 bat이 허용).
+ * 안드로이드 6~10 은 '저장공간 읽기' 권한(설치 bat이 허용), 5 는 설치할 때 바로 받는다.
  */
 final class UsbConfig {
     static final String FILE = "menuboard.txt";
@@ -33,7 +37,8 @@ final class UsbConfig {
 
     /** 꽂힌 USB에서 menuboard.txt 를 찾는다. 없으면 null. */
     static File find(Context c) {
-        StorageManager sm = c.getSystemService(StorageManager.class);
+        if (Build.VERSION.SDK_INT < 30) return findLegacy();
+        StorageManager sm = (StorageManager) c.getSystemService(Context.STORAGE_SERVICE);
         if (sm == null) return null;
         for (StorageVolume v : sm.getStorageVolumes()) {
             if (!v.isRemovable() || !Environment.MEDIA_MOUNTED.equals(v.getState())) continue;
@@ -45,14 +50,55 @@ final class UsbConfig {
         return null;
     }
 
-    static boolean canRead() {
-        return Environment.isExternalStorageManager();
+    /**
+     * 안드로이드 5~10: 저장 장치 목록에서 USB 경로를 얻는 공개 함수가 없어(getDirectory 는 11+) 흔한 꽂는 위치를 뒤진다.
+     * 보드마다 다르다: /storage/XXXX-XXXX (6+), /mnt/usb_storage/USB_DISK0/udisk0 (록칩 5), /storage/usbotg, /mnt/udisk 등.
+     * 맨 위 폴더와 그 아래 두 단계까지만 본다. 내장 저장공간(emulated, self, sdcard0)은 건너뛴다.
+     */
+    // ponytail: 시험할 셋톱박스에서 USB가 다른 곳에 붙으면 ROOTS 에 그 경로를 더한다(adb shell mount 로 확인).
+    private static final String[] ROOTS = {"/storage", "/mnt/usb_storage", "/mnt/media_rw", "/mnt/usbhost", "/mnt"};
+    private static final String[] SKIP = {"emulated", "self", "sdcard0", "sdcard", "legacy", "asec", "obb", "secure", "runtime", "user", "shell", "expand", "appfuse", "pass_through", "installer", "androidwritable"};
+
+    private static File findLegacy() {
+        for (String root : ROOTS) {
+            File f = search(new File(root), 0);
+            if (f != null) return f;
+        }
+        return null;
+    }
+
+    private static File search(File dir, int depth) {
+        File[] kids = dir.listFiles();
+        if (kids == null) return null;
+        for (File k : kids) {
+            if (depth == 0 && java.util.Arrays.asList(SKIP).contains(k.getName())) continue;
+            if (!k.isDirectory()) continue;
+            File f = new File(k, FILE);
+            if (f.isFile()) return f;
+            if (depth < 2) {
+                File deeper = search(k, depth + 1);
+                if (deeper != null) return deeper;
+            }
+        }
+        return null;
+    }
+
+    static boolean canRead(Context c) {
+        if (Build.VERSION.SDK_INT >= 30) return Environment.isExternalStorageManager();
+        if (Build.VERSION.SDK_INT < 23) return true; // 설치할 때 받는다
+        return c.checkPermission(Manifest.permission.READ_EXTERNAL_STORAGE, android.os.Process.myPid(),
+                android.os.Process.myUid()) == PackageManager.PERMISSION_GRANTED;
     }
 
     /** key=value 줄을 읽는다. 키는 소문자로, # 뒤와 앞뒤 공백은 버린다. 32KB 넘는 파일은 읽지 않는다. */
     static Map<String, String> read(File f) throws Exception {
         if (f.length() > 32 * 1024) throw new IllegalArgumentException("파일이 너무 큽니다");
-        String text = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
+        byte[] buf = new byte[(int) f.length()];
+        try (FileInputStream in = new FileInputStream(f)) { // Files.readAllBytes 는 안드로이드 8+ 전용
+            int off = 0;
+            for (int n; off < buf.length && (n = in.read(buf, off, buf.length - off)) > 0; ) off += n;
+        }
+        String text = new String(buf, StandardCharsets.UTF_8);
         if (text.startsWith("﻿")) text = text.substring(1); // 메모장이 붙이는 BOM
         Map<String, String> m = new LinkedHashMap<>();
         for (String line : text.split("\r?\n")) {

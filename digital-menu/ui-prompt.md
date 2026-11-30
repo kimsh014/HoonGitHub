@@ -97,8 +97,16 @@ B. 수정 화면 일곱 개 (매장 POS의 큰 화면과 폰 화면 모두에서
 # A. 메뉴판 화면
 - 매장마다 TV 수와 거는 방향이 다르다. 한 대만 걸 수도, 여러 대를 한 줄로 걸 수도 있고,
   가로로도 세로로도 건다. TV마다 screens의 화면 번호 하나를 띄운다.
-- 화면은 안드로이드 보드(RK3568, 안드로이드 11~14)의 내장 브라우저(WebView)가 그린다.
-  안드로이드 11 이상이라 flex, CSS Grid, CSS 변수 같은 요즘 기능을 쓸 수 있다.
+- 화면은 안드로이드 기기의 내장 브라우저(WebView)가 그린다. 오래된 셋톱박스(안드로이드 5, WebView 크롬 37급)부터
+  RK3568 보드(안드로이드 11~14)까지 모두 지원한다.
+  - 요즘 기능(flex의 gap, CSS Grid, CSS 변수)은 써도 되지만, 옛 WebView에서는 pb_public/legacy.js가 대신한다:
+    :root의 CSS 변수를 실제 값으로 바꿔 넣고, <html>에 no-grid·no-flexgap을 붙인다. index.html의 "옛 브라우저용" 규칙이
+    격자를 줄(flex)로, gap을 바깥 여백으로 바꿔 그린다. 배치를 바꾸면 그 규칙도 같이 맞춘다.
+  - CSS 변수는 :root에만 정의한다(요소마다 정의한 변수는 옛 WebView에서 바뀌지 않는다). 요소 크기를 바꿀 때는
+    변수 대신 style.fontSize 같은 실제 속성을 쓴다. 변수를 바꿀 때는 cssVars.set(이름, 값)을 쓴다.
+  - 크롬 49 이후 기능은 쓰지 않는다: URLSearchParams, 화살표 함수·let/const·템플릿 문자열, aspect-ratio, clamp(),
+    :is()/:where()/:has(), position:sticky, backdrop-filter, ResizeObserver 등. 애니메이션·filter는 -webkit- 접두사를 같이 쓴다.
+  - 주소에 &legacy=1을 붙이면 요즘 브라우저에서 옛 방식으로 그려 볼 수 있다. node check_screens.js legacy 로 잘림 검사.
 - 화면 크기는 35인치부터 66인치까지이고, 해상도는 1920×1080부터 4K(3840×2160)까지다. 세로로 걸면 1080×1920처럼 온다.
   크기를 px로 고정하지 말고 화면의 긴 변에 비례하게(vmax, rem) 잡아 어느 해상도와 방향에서도 같은 크기로 보이게 한다.
   가로·세로 배치는 @media (orientation: portrait)로 나눈다(세로면 구역을 옆이 아니라 아래로 쌓는 식).

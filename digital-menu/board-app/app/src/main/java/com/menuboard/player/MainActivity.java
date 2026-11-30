@@ -7,10 +7,14 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
 import android.net.ConnectivityManager;
 import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -79,7 +83,9 @@ public class MainActivity extends Activity {
     private final Runnable adbDeadline = this::enforceAdb;
 
     // ponytail: 시간 지연만으로 사진 로드를 기다린다. 사진이 아주 많아 3초를 넘기면 일부가 빠진 채 저장될 수 있음 — 웹 화면이 사진 로드 완료 후 rendered()를 부르게 바꾸면 해결.
+    private volatile boolean savePending; // saveArchive 가 예약돼 있음 (Handler.hasCallbacks 는 안드로이드 10+ 전용이라 직접 적는다)
     private final Runnable saveArchive = () -> {
+        savePending = false;
         if (!live || lost || web == null) return;
         File tmp = new File(getFilesDir(), "last.tmp.mht");
         // 임시 파일에 쓴 뒤 바꿔 넣어, 저장 도중 꺼져도 이전 화면이 깨지지 않게 한다
@@ -95,8 +101,9 @@ public class MainActivity extends Activity {
         prefs = getSharedPreferences("board", MODE_PRIVATE);
         archive = new File(getFilesDir(), "last.mht");
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        getWindow().getAttributes().layoutInDisplayCutoutMode =
-                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+        if (Build.VERSION.SDK_INT >= 28)
+            getWindow().getAttributes().layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
         root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
         setContentView(root);
@@ -115,7 +122,7 @@ public class MainActivity extends Activity {
 
     /** 와이파이·랜이 다시 잡히면 15~30초를 기다리지 않고 바로 서버를 확인한다. */
     private void registerNetwork() {
-        ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+        ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
         if (cm == null) return;
         netCallback = new ConnectivityManager.NetworkCallback() {
             @Override
@@ -129,7 +136,9 @@ public class MainActivity extends Activity {
             }
         };
         try {
-            cm.registerDefaultNetworkCallback(netCallback);
+            if (Build.VERSION.SDK_INT >= 24) cm.registerDefaultNetworkCallback(netCallback);
+            else cm.registerNetworkCallback(new NetworkRequest.Builder() // 안드로이드 5~6: 인터넷 되는 망이 생기면
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), netCallback);
         } catch (RuntimeException e) {
             netCallback = null;
             Log.w(TAG, "네트워크 알림 등록 실패, 주기 확인만 합니다", e);
@@ -169,10 +178,23 @@ public class MainActivity extends Activity {
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (!hasFocus) return;
-        getWindow().setDecorFitsSystemWindows(false);
-        WindowInsetsController c = getWindow().getInsetsController();
-        c.hide(WindowInsets.Type.systemBars());
-        c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            WindowInsetsController c = getWindow().getInsetsController();
+            c.hide(WindowInsets.Type.systemBars());
+            c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        } else {
+            hideBarsLegacy();
+        }
+    }
+
+    /** 안드로이드 5~10: 예전 방식(몰입 모드)으로 상태·내비게이션 막대를 숨긴다. */
+    @SuppressWarnings("deprecation")
+    private void hideBarsLegacy() {
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
     }
 
     @Override
@@ -207,7 +229,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         main.removeCallbacksAndMessages(null);
-        if (netCallback != null) getSystemService(ConnectivityManager.class).unregisterNetworkCallback(netCallback);
+        if (netCallback != null) ((ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE)).unregisterNetworkCallback(netCallback);
         if (usbReceiver != null) unregisterReceiver(usbReceiver);
         if (web != null) web.destroy();
         super.onDestroy();
@@ -272,7 +294,8 @@ public class MainActivity extends Activity {
         web.setBackgroundColor(Color.BLACK);
         web.addJavascriptInterface(new Host(), "MenuBoardHost");
         web.setOnLongClickListener(v -> { openSettings(); return true; });     // 길게 누르기
-        web.setOnContextClickListener(v -> { openSettings(); return true; });  // 마우스 오른쪽 클릭
+        if (Build.VERSION.SDK_INT >= 23)
+            web.setOnContextClickListener(v -> { openSettings(); return true; });  // 마우스 오른쪽 클릭(안드로이드 6+)
         web.setWebViewClient(new WebViewClient() {
             @Override
             public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
@@ -282,6 +305,15 @@ public class MainActivity extends Activity {
                     Log.w(TAG, "페이지 로드 실패: " + e.getDescription());
                     showOffline();
                 }
+            }
+
+            // 안드로이드 5: 위 함수 대신 이 옛 함수가 불린다(페이지 자체 로드 실패만 온다)
+            @SuppressWarnings("deprecation")
+            @Override
+            public void onReceivedError(WebView v, int code, String description, String url) {
+                if (Build.VERSION.SDK_INT >= 23 || offline) return;
+                Log.w(TAG, "페이지 로드 실패: " + description);
+                showOffline();
             }
 
             @Override
@@ -307,6 +339,7 @@ public class MainActivity extends Activity {
     private void start() {
         main.removeCallbacks(poll);
         main.removeCallbacks(saveArchive);
+        savePending = false;
         if (server() == null) {
             findFirstServer();
             return;
@@ -572,6 +605,15 @@ public class MainActivity extends Activity {
         View decor = getWindow().getDecorView();
         if (decor.getWidth() == 0) return;
         Bitmap bmp = Bitmap.createBitmap(decor.getWidth(), decor.getHeight(), Bitmap.Config.ARGB_8888);
+        if (Build.VERSION.SDK_INT < 26) { // 안드로이드 5~7: PixelCopy가 없어 화면을 비트맵에 직접 그린다
+            decor.draw(new Canvas(bmp));
+            new Thread(() -> {
+                boolean ok = Remote.uploadShot(this, server, bmp);
+                Log.i(TAG, "화면 캡처 " + (ok ? "올림" : "실패"));
+                bmp.recycle();
+            }).start();
+            return;
+        }
         HandlerThread t = new HandlerThread("shot");
         t.start();
         PixelCopy.request(getWindow(), bmp, result -> {
@@ -627,7 +669,7 @@ public class MainActivity extends Activity {
                 md.update(m.toString().getBytes("UTF-8"));
                 hash = android.util.Base64.encodeToString(md.digest(), android.util.Base64.NO_WRAP);
             } catch (Exception e) {
-                String why = UsbConfig.canRead() ? e.getMessage()
+                String why = UsbConfig.canRead(this) ? e.getMessage()
                         : "USB 파일을 읽을 권한이 없습니다. PC에서 install-board-app.bat 을 실행하세요";
                 main.post(() -> {
                     if (why != null && !why.equals(prefs.getString("usbResult", ""))) {
@@ -647,15 +689,15 @@ public class MainActivity extends Activity {
 
     private void applyUsb(Map<String, String> m) {
         List<String> done = new ArrayList<>(), errors = new ArrayList<>();
-        String server = m.getOrDefault("server", server() == null ? "" : server());
-        String err = save(prefs, server, m.getOrDefault("screen", String.valueOf(prefs.getInt("screen", 1))),
-                m.getOrDefault("zoom", String.valueOf(prefs.getInt("zoom", 100))));
+        String server = get(m, "server", server() == null ? "" : server());
+        String err = save(prefs, server, get(m, "screen", String.valueOf(prefs.getInt("screen", 1))),
+                get(m, "zoom", String.valueOf(prefs.getInt("zoom", 100))));
         if (m.containsKey("server") || m.containsKey("screen") || m.containsKey("zoom")) {
             if (err == null) done.add("서버·화면·배율"); else errors.add(err);
         }
         if (m.containsKey("rotation") || m.containsKey("brightness")) {
-            String look = saveLook(prefs, m.getOrDefault("rotation", String.valueOf(prefs.getInt("rotation", 0))),
-                    m.getOrDefault("brightness", String.valueOf(prefs.getInt("brightness", -1))));
+            String look = saveLook(prefs, get(m, "rotation", String.valueOf(prefs.getInt("rotation", 0))),
+                    get(m, "brightness", String.valueOf(prefs.getInt("brightness", -1))));
             if (look == null) done.add("방향·밝기"); else errors.add(look);
         }
         if (m.containsKey("as")) {
@@ -669,8 +711,8 @@ public class MainActivity extends Activity {
                 errors.add("as 는 0~" + Remote.MAX_ADB_MINUTES + "(분)입니다");
             }
         }
-        String msg = (done.isEmpty() ? "바뀐 것 없음" : String.join(", ", done) + " 적용")
-                + (errors.isEmpty() ? "" : " / 틀린 곳: " + String.join(", ", errors));
+        String msg = (done.isEmpty() ? "바뀐 것 없음" : TextUtils.join(", ", done) + " 적용")
+                + (errors.isEmpty() ? "" : " / 틀린 곳: " + TextUtils.join(", ", errors));
         prefs.edit().putString("usbResult", msg).apply();
         Log.i(TAG, "USB 설정 파일: " + msg);
         Toast.makeText(this, "USB 설정 파일: " + msg, Toast.LENGTH_LONG).show();
@@ -680,12 +722,19 @@ public class MainActivity extends Activity {
         else if (resumed) start();
     }
 
+    /** Map.getOrDefault 는 안드로이드 7+ 전용이라 직접 쓴다. */
+    private static String get(Map<String, String> m, String key, String fallback) {
+        String v = m.get(key);
+        return v != null ? v : fallback;
+    }
+
     /** 웹 화면이 window.MenuBoardHost.rendered() 로 부른다. */
     private class Host {
         @JavascriptInterface
         public void rendered() {
             // 저장이 이미 예약돼 있으면 그대로 둔다(그때 최신 화면이 저장된다)
-            if (main.hasCallbacks(saveArchive)) return;
+            if (savePending) return;
+            savePending = true;
             long wait = Math.max(SAVE_DELAY_MS, lastArchive + SAVE_GAP_MS - System.currentTimeMillis());
             main.postDelayed(saveArchive, wait);
         }

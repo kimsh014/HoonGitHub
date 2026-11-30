@@ -133,12 +133,18 @@ final class Remote {
         return Math.max(0, p.getLong("adbUntilElapsed", 0) - android.os.SystemClock.elapsedRealtime());
     }
 
+    /** 이번 부팅을 가리키는 숫자. 안드로이드 7+ 는 부팅 횟수, 그 아래는 부팅한 시각(분)으로 대신한다.
+     *  시계가 바뀌어 부팅 시각이 달라지면 '다른 부팅'으로 보고 잠근다(안전한 쪽). */
     private static int bootCount(Context c) {
-        return Settings.Global.getInt(c.getContentResolver(), Settings.Global.BOOT_COUNT, -1);
+        if (Build.VERSION.SDK_INT >= 24)
+            return Settings.Global.getInt(c.getContentResolver(), Settings.Global.BOOT_COUNT, -1);
+        long bootMs = System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime();
+        return (int) (bootMs / 60000);
     }
 
     static boolean canAdb(Context c) {
-        return c.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED;
+        return c.checkPermission(Manifest.permission.WRITE_SECURE_SETTINGS, android.os.Process.myPid(),
+                android.os.Process.myUid()) == PackageManager.PERMISSION_GRANTED;
     }
 
     /** 지금 ADB가 켜져 있는지. 알 수 없으면 null. */

@@ -194,13 +194,13 @@
         {
           "n": "2",
           "do": "보드 정보(모델·안드로이드·해상도·ro.adb.secure·저장공간·온도)를 기록합니다.",
-          "expect": "RK3568, 안드로이드 11 이상, /data 빈 공간 1GB 이상",
+          "expect": "안드로이드 5 이상(셋톱박스·RK3568), WebView 크롬 37 이상, /data 빈 공간 1GB 이상",
           "auto": "adb.info"
         },
         {
           "n": "3",
           "do": "앱 버전과 권한을 기록합니다.",
-          "expect": "WRITE_SECURE_SETTINGS 허용, 다른 앱 위에 표시 허용",
+          "expect": "WRITE_SECURE_SETTINGS 허용, 다른 앱 위에 표시 허용(안드로이드 10 이상만)",
           "auto": "adb.app"
         },
         {
