@@ -2,7 +2,7 @@
 // 임시 폴더로 빈 서버(127.0.0.1:8094)를 잠깐 띄워 검사하므로 켜 둔 서버(8090)나 샘플 매장은 건드리지 않는다.
 // 필요한 것: pocketbase 실행 파일(다른 위치면 POCKETBASE 환경 변수), Playwright(npm i playwright, npx playwright install chromium).
 // 확인하는 것: 첫 계정 만들기, 가격 "4,500원" 읽기, 가격 10배 확인창, 100원 단위 경고, 저장 중 버튼 잠금,
-// 어느 TV 화면에 나오는지 안내, 큰 사진을 1920px로 줄여 올림, 품절 목록과 품절 풀기, 메뉴가 있는 구역 지우기 막기,
+// 어느 TV 화면에 나오는지 안내, 큰 사진을 1920px(배경·홍보는 3840px)로 줄여 올림, 품절 목록과 품절 풀기, 메뉴가 있는 구역 지우기 막기,
 // TV 미리보기, TV가 쓰는 화면 지우기 확인(TV 이름), 폰 크기에서 옆으로 넘치지 않음, 다시 로그인.
 const assert = require('assert')
 const fs = require('fs')
@@ -165,6 +165,17 @@ async function main(browser) {
   assert.strictEqual(stored.height, 1440)
   assert.ok(stored.size < big.length / 2, `사진이 줄지 않음: ${big.length} → ${stored.size}`)
   console.log(`  사진: 4032×3024 ${(big.length / 1e6).toFixed(1)}MB → ${stored.width}×${stored.height} ${(stored.size / 1e6).toFixed(2)}MB`)
+  // 배경·홍보 이미지는 화면 전체에 깔리므로 4K 기준(긴 변 3840px)으로 줄인다
+  const full = await page.evaluate(async () => {
+    const c = document.createElement('canvas')
+    c.width = 6000; c.height = 3000
+    c.getContext('2d').fillRect(0, 0, 10, 10)
+    const blob = await new Promise((r) => c.toBlob(r, 'image/png'))
+    const out = await shrinkPhoto(new File([blob], 'wide.png', { type: 'image/png' }), FULL_SIDE)
+    const bmp = await createImageBitmap(out)
+    return [bmp.width, bmp.height, out.type]
+  })
+  assert.deepStrictEqual(full, [3840, 1920, 'image/jpeg'], `배경·홍보 이미지가 3840px로 줄지 않음: ${full}`)
   await shot('2-pos-1366')
 
   // ── 품절 목록과 품절 풀기 ──
