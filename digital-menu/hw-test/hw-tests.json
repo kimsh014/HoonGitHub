@@ -91,10 +91,11 @@
     },
     {
       "id": "7",
-      "title": "판매 보드 기종 합격(RK3568·4K 보드·옛 안드로이드)",
+      "title": "판매 보드 기종 합격(RK3568·RK3288·4K 보드·옛 안드로이드)",
       "day": "기종별 보드가 오면",
       "items": [
         "H-38",
+        "H-39",
         "H-35",
         "H-36",
         "H-37"
@@ -2035,6 +2036,63 @@
           "n": "7",
           "do": "설정 화면에서 화면 방향 90을 저장합니다.",
           "expect": "세로로 바뀌고 메뉴판이 세로 배치로 그려짐"
+        }
+      ]
+    },
+    {
+      "id": "H-39",
+      "title": "RK3288 보드 확인",
+      "risks": [
+        "B-8",
+        "B-30",
+        "B-33",
+        "B-34",
+        "B-36"
+      ],
+      "where": "pos",
+      "needs": [
+        "server",
+        "login",
+        "adb"
+      ],
+      "minutes": 60,
+      "steps": [
+        {
+          "n": "1",
+          "do": "",
+          "expect": "안드로이드 판·메모리·저장공간·WebView 판이 기록됨",
+          "auto": "adb.info"
+        },
+        {
+          "n": "2",
+          "do": "1080p TV와 4K TV에 차례로 연결해 adb shell wm size 를 보고 메뉴판을 봅니다. 안드로이드 7.1 이하면 개발 PC의 node check_screens.js legacy 그림과 비교합니다.",
+          "expect": "흐리거나 잘린 글 없음, 배치가 그림과 같음"
+        },
+        {
+          "n": "3",
+          "do": "홍보 화면에 3840px 이미지 5장을 넣고 10분 동안 넘어가는 것을 봅니다.",
+          "expect": "끊김·검은 화면 없음"
+        },
+        {
+          "n": "3-a",
+          "do": "",
+          "expect": "앱 메모리 400MB 이하",
+          "auto": "adb.mem"
+        },
+        {
+          "n": "4",
+          "do": "8시간 켜 둔 뒤 adb shell cat /sys/class/thermal/thermal_zone0/temp 와 화면을 봅니다.",
+          "expect": "멈춤 없음, 온도 기록"
+        },
+        {
+          "n": "5",
+          "do": "안드로이드 7 이하면 H-36(꺼짐 복구)과 H-37(USB 경로)을 이 보드로도 합니다.",
+          "expect": "H-36·H-37 기준과 같음"
+        },
+        {
+          "n": "6",
+          "do": "adb shell getprop ro.adb.secure, getprop ro.debuggable, adb shell pm list packages -3 을 봅니다.",
+          "expect": "결과를 적음(B-8)"
         }
       ]
     }
