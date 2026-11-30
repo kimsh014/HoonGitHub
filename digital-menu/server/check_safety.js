@@ -136,6 +136,21 @@ async function main(dir) {
   const after = await ok('알림', 'GET', '/api/menuboard/notices', null, auth(relogin.token))
   assert.ok(after.seen === true && after.passwordResetAt === notices.passwordResetAt, `확인한 뒤에도 바뀐 시각은 남아야 함: ${JSON.stringify(after)}`)
 
+  // ── 로그인한 기기와 다른 기기 모두 로그아웃 (M-11) ──
+  const phoneUA = { 'User-Agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36' }
+  const phone = await ok('폰 로그인', 'POST', '/api/collections/users/auth-with-password', { identity: 'owner@menu.test', password: 'new-password-1' }, phoneUA)
+  await ok('폰으로 알림 읽기', 'GET', '/api/menuboard/notices', null, { ...auth(phone.token), ...phoneUA })
+  const pcUA = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36' }
+  const list = await ok('기기 목록', 'GET', '/api/menuboard/sessions', null, { ...auth(relogin.token), ...pcUA })
+  assert.ok(list.some((x) => x.device === '안드로이드 · 크롬') && list.some((x) => x.current && x.device === 'Windows PC · 크롬'), `기기 목록: ${JSON.stringify(list)}`)
+  await fails('로그인 없이 기기 목록', 401, 'GET', '/api/menuboard/sessions')
+  const fresh = await ok('다른 기기 모두 로그아웃', 'POST', '/api/menuboard/sessions/logout-others', null, { ...auth(relogin.token), ...pcUA })
+  await fails('폰 로그인은 끊김', 401, 'GET', '/api/menuboard/notices', null, { ...auth(phone.token), ...phoneUA })
+  await fails('예전 토큰도 끊김', 401, 'GET', '/api/menuboard/notices', null, auth(relogin.token))
+  const left = await ok('새 토큰으로 기기 목록', 'GET', '/api/menuboard/sessions', null, { ...auth(fresh.token), ...pcUA })
+  assert.ok(left.length === 1 && left[0].current, `로그아웃 뒤엔 이 기기만: ${JSON.stringify(left)}`)
+  relogin.token = fresh.token
+
   // ── 번호 순서는 서버 일련번호(seq) (B-13). 보낸 seq는 무시한다 ──
   const me2 = auth(relogin.token)
   const listCalls = async () => (await ok('번호 목록', 'GET', `/api/collections/calls/records?sort=-seq&filter=${encodeURIComponent(`store='${sid}'`)}`)).items
@@ -188,7 +203,7 @@ async function run() {
   try {
     await startServer(dir)
     await main(dir)
-    console.log('OK: 손 백업 3개(자동 백업과 따로), 켜질 때 지난 번호 비우기(시계가 과거로 간 번호 포함), 번호 일련번호 순서, 시계 경고와 지우기, 메뉴 있는 구역 지우기 막기, POS기 앞에서만 비밀번호 다시 정하기와 바뀜 알림, 첫 설치도 POS기에서만, 서버 정보, 사설 주소 판정, 로그인 횟수 제한 모두 설계대로입니다.')
+    console.log('OK: 손 백업 3개(자동 백업과 따로), 켜질 때 지난 번호 비우기(시계가 과거로 간 번호 포함), 번호 일련번호 순서, 시계 경고와 지우기, 메뉴 있는 구역 지우기 막기, POS기 앞에서만 비밀번호 다시 정하기와 바뀜 알림, 로그인한 기기와 다른 기기 모두 로그아웃(M-11), 첫 설치도 POS기에서만, 서버 정보, 사설 주소 판정, 로그인 횟수 제한 모두 설계대로입니다.')
   } catch (err) {
     failed = true
     console.error(err)

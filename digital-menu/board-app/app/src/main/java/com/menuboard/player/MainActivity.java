@@ -267,8 +267,14 @@ public class MainActivity extends Activity {
 
     private void openSettings() {
         main.removeCallbacks(longOk);
-        startActivity(new Intent(this, SettingsActivity.class));
+        Intent i = new Intent(this, SettingsActivity.class);
+        if (offerServer != null) i.putExtra(SettingsActivity.EXTRA_SUGGEST, offerServer); // 새 POS기 제안(B-48)
+        startActivity(i);
     }
+
+    /** 오래 끊긴 동안 매장 번호가 다른 서버가 하나만 보이면(백업 없이 새로 설치한 POS기, B-48) 사람에게 제안만 한다. 자동으로는 옮기지 않는다. */
+    private static final long OFFER_AFTER_MS = 60 * 60 * 1000L;
+    private String offerServer;
 
     /** adb 등에서 --es server / --ei screen / --ei zoom 으로 넘긴 설정을 저장한다.
      *  이 화면은 홈 앱이라 다른 앱도 부를 수 있으므로, ADB가 켜져 있을 때(설치·A/S 중)만 받는다(점검표 R-7). */
@@ -419,7 +425,7 @@ public class MainActivity extends Activity {
         if (!resumed || !server.equals(server())) return; // 그 사이 설정이 바뀌었거나 화면을 떠났다
         main.removeCallbacks(poll);
         if (!ok && downSince == 0) downSince = android.os.SystemClock.elapsedRealtime();
-        if (ok) downSince = 0;
+        if (ok) { downSince = 0; offerServer = null; }
         showDown();
         if (ok) {
             fails = 0;
@@ -465,6 +471,12 @@ public class MainActivity extends Activity {
             main.post(() -> {
                 String mine = mine0;
                 List<String> found = found0;
+                if (mine != null && found.isEmpty() && all.size() == 1 && server.equals(server()) && downSince != 0
+                        && android.os.SystemClock.elapsedRealtime() - downSince >= OFFER_AFTER_MS) {
+                    offerServer = all.keySet().iterator().next();
+                    Log.i(TAG, "매장 번호가 다른 서버 하나를 찾았습니다. 화면에 제안합니다: " + offerServer);
+                    showDown();
+                }
                 if (found.size() != 1 || found.get(0).equals(server) || !server.equals(server())) return;
                 if (knows == null) {
                     Log.w(TAG, "같은 매장 번호의 서버를 찾았지만 확인하지 못했습니다. 다음에 다시 봅니다: " + found.get(0));
@@ -479,6 +491,7 @@ public class MainActivity extends Activity {
                 if (save(prefs, found.get(0), String.valueOf(prefs.getInt("screen", 1)),
                         String.valueOf(prefs.getInt("zoom", 100))) != null) return;
                 if (mine != null) prefs.edit().putString("storeId", mine).apply();
+                prefs.edit().putString("note", "").apply(); // 지난 "옮기지 않았습니다" 안내는 지운다(B-50)
                 Log.i(TAG, "서버 주소가 바뀌었습니다: " + server + " → " + found.get(0));
                 if (resumed) start();
             });
@@ -531,7 +544,9 @@ public class MainActivity extends Activity {
             js = "(function(){var d=document.getElementById('mbDown');if(d)d.parentNode.removeChild(d);"
                     + "var s=document.getElementById('mbDownCss');if(s)s.parentNode.removeChild(s)})()";
         } else {
-            String text = "POS기(서버) 연결 끊김 " + (ms / 60000) + "분째";
+            long min = ms / 60000;
+            String text = "POS기(서버) 연결 끊김 " + (min < 60 ? min + "분째" : min < 24 * 60 ? (min / 60) + "시간째" : (min / (24 * 60)) + "일째");
+            if (offerServer != null) text += " · 새 POS기(" + offerServer + ")를 찾았습니다. 리모컨 확인 2초로 바꾸기";
             js = "(function(){if(!document.body)return;var d=document.getElementById('mbDown');if(!d){d=document.createElement('div');d.id='mbDown';"
                     + "d.style.cssText='position:fixed;right:1.2vmin;bottom:1.2vmin;z-index:2147483647;background:rgba(160,0,0,.85);color:#fff;"
                     + "font:bold 2.4vmin sans-serif;padding:.4em .9em;border-radius:.4em';document.body.appendChild(d)}"

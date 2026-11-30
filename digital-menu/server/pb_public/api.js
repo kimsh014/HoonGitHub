@@ -293,6 +293,19 @@
     return request('GET', '/api/menuboard/notices')
   }
 
+  // 이 계정으로 로그인한 기기(M-11). [{ device: '안드로이드 · 크롬', ip, lastUsed: ms, current: 지금 이 기기 }], 최근 순.
+  function sessions() {
+    return request('GET', '/api/menuboard/sessions')
+  }
+
+  // 다른 기기 모두 로그아웃(M-11). 지금 기기는 새 로그인으로 바꿔 계속 쓴다.
+  function logoutOthers() {
+    return request('POST', '/api/menuboard/sessions/logout-others').then(function (r) {
+      var auth = loadAuth()
+      if (auth && r && r.token) { auth.token = r.token; auth.refreshedAt = Date.now(); localStorage.setItem(AUTH_KEY, JSON.stringify(auth)) }
+    })
+  }
+
   // 알림을 봤다고 서버에 알린다(지운다).
   function noticesSeen() {
     return request('POST', '/api/menuboard/notices/seen').then(function () {})
@@ -408,6 +421,6 @@
     setSoldOut: setSoldOut, saveScreens: saveScreens, saveStore: saveStore,
     callNumber: callNumber, clearCalls: clearCalls, issuePosKey: issuePosKey,
     listDevices: listDevices, health: health, confirmClock: confirmClock,
-    serverInfo: serverInfo, notices: notices, noticesSeen: noticesSeen,
+    serverInfo: serverInfo, notices: notices, noticesSeen: noticesSeen, sessions: sessions, logoutOthers: logoutOthers,
   }
 })()

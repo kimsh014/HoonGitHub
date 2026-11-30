@@ -223,7 +223,61 @@ function clearNotices(app, userId) {
   if (n[userId] && !n[userId].seen) { n[userId].seen = true; writeNotices(app, n) }
 }
 
+// ── 로그인한 기기 (M-11) ──
+// 로그인이 30일 유지·자동 연장이라 그만둔 직원 폰이 계속 붙어 있을 수 있다. 계정마다 어떤 기기가 언제 마지막으로 썼는지
+// pb_data/menuboard_sessions.json 에 남기고(기기 = 브라우저 종류 + 주소), 수정 화면에서 "다른 기기 모두 로그아웃"을 한다.
+const SESSION_WRITE_MS = 5 * 60 * 1000 // 같은 기기는 5분에 한 번만 적는다
+const SESSION_KEEP = 20
+function sessionFile(app) {
+  return app.dataDir() + "/menuboard_sessions.json"
+}
+function readSessions(app) {
+  try {
+    const v = JSON.parse(toString($os.readFile(sessionFile(app))))
+    return v && typeof v === "object" ? v : {}
+  } catch (err) {
+    return {}
+  }
+}
+function deviceName(ua) {
+  ua = String(ua || "")
+  const os = /iPhone|iPad/.test(ua) ? "아이폰·아이패드" : /Android/.test(ua) ? "안드로이드" : /Windows/.test(ua) ? "Windows PC"
+    : /Mac OS X/.test(ua) ? "맥" : "기타 기기"
+  const br = /SamsungBrowser/.test(ua) ? "삼성 인터넷" : /Edg\//.test(ua) ? "엣지" : /CriOS|Chrome\//.test(ua) ? "크롬"
+    : /Safari\//.test(ua) ? "사파리" : /Firefox\//.test(ua) ? "파이어폭스" : ""
+  return br ? os + " · " + br : os
+}
+function touchSession(app, userId, ua, ip) {
+  const key = $security.sha256(String(ua || "") + "|" + ip).slice(0, 16)
+  const memo = "menuboard_sess_" + userId + "_" + (app.store().get("menuboard_sessgen_" + userId) || 0) + "_" + key
+  const now = Date.now()
+  const last = app.store().get(memo)
+  if (last && now - last < SESSION_WRITE_MS) return
+  app.store().set(memo, now)
+  const all = readSessions(app)
+  const mine = all[userId] || {}
+  mine[key] = { device: deviceName(ua), ip: String(ip || ""), lastUsed: now }
+  const keys = Object.keys(mine).sort((a, b) => mine[b].lastUsed - mine[a].lastUsed)
+  keys.slice(SESSION_KEEP).forEach((k) => { delete mine[k] })
+  all[userId] = mine
+  $os.writeFile(sessionFile(app), JSON.stringify(all), 0o600)
+}
+// 최근에 쓴 순서. [{ device, ip, lastUsed(ms), current }]
+function sessionsFor(app, userId, ua, ip) {
+  const cur = $security.sha256(String(ua || "") + "|" + ip).slice(0, 16)
+  const mine = readSessions(app)[userId] || {}
+  return Object.keys(mine).sort((a, b) => mine[b].lastUsed - mine[a].lastUsed)
+    .map((k) => ({ device: mine[k].device, ip: mine[k].ip, lastUsed: mine[k].lastUsed, current: k === cur }))
+}
+function clearSessions(app, userId) {
+  const all = readSessions(app)
+  delete all[userId]
+  app.store().set("menuboard_sessgen_" + userId, Date.now()) // 5분 메모를 무효로 해 바로 다시 적게
+  $os.writeFile(sessionFile(app), JSON.stringify(all), 0o600)
+}
+
 module.exports = {
+  touchSession, sessionsFor, clearSessions, deviceName,
   BACKUP_PREFIX, BACKUP_KEEP, MANUAL_PREFIX, MANUAL_KEEP, CALL_KEEP_MINUTES,
   backupNames, backupIfDue, clearOldCalls, isLocal, requireLocal,
   nextCallSeq, touchClock, clockStatus, resetClock, CLOCK_BEHIND_SECONDS,

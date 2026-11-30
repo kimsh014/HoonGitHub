@@ -158,7 +158,8 @@ final class Remote {
             // 등록 전에 쌓인 재시작·캡처 요청은 따르지 않도록 기준 번호를 지운다(-1 = 다음 보고 값을 기준으로)
             c.getSharedPreferences("board", Context.MODE_PRIVATE).edit()
                     .putString("deviceToken", token).putString("deviceServer", server)
-                    .putInt("appliedRev", 0).putInt("restartRev", -1).putInt("shotRev", -1).apply();
+                    .putInt("appliedRev", 0).putInt("restartRev", -1).putInt("shotRev", -1)
+                    .putString("note", "").apply(); // 옛 서버에서 남은 안내는 새 등록 뒤 지운다(B-50)
             Log.i(TAG, "매장 서버에 TV로 등록했습니다");
             return token;
         } catch (Exception e) {

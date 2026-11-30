@@ -30,6 +30,8 @@ import java.util.List;
 public class SettingsActivity extends Activity {
     private SharedPreferences prefs;
     private EditText server, screen, zoom, rotation, brightness;
+    /** 메뉴판이 찾은 새 POS기 주소(B-48). 있으면 서버 주소 칸에 미리 넣고 저장 버튼에서 시작한다. */
+    static final String EXTRA_SUGGEST = "suggestServer";
     private TextView status;
     private Button overlay, unknown;
 
@@ -59,6 +61,14 @@ public class SettingsActivity extends Activity {
         brightness = field(l, "밝기 (10~100, -1 = 기본)", String.valueOf(prefs.getInt("brightness", -1)),
                 InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED);
 
+        String suggest = getIntent().getStringExtra(EXTRA_SUGGEST);
+        if (suggest != null && suggest.matches("[0-9.]+:[0-9]+")) {
+            text(l, "새 POS기(" + suggest + ")를 찾았습니다. 서버 주소 칸에 넣어 두었으니 확인하고 [저장하고 메뉴판 보기]를 누르세요. "
+                    + "모르는 주소면 바꾸지 말고 뒤로 가세요.", 18);
+            server.setText(suggest);
+        } else {
+            suggest = null;
+        }
         Button save = button(l, "저장하고 메뉴판 보기", v -> {
             String err = MainActivity.save(prefs, server.getText().toString(),
                     screen.getText().toString(), zoom.getText().toString());
@@ -85,7 +95,7 @@ public class SettingsActivity extends Activity {
         scroll.addView(l);
         setContentView(scroll);
         // 리모컨으로 바로 움직일 수 있게: 주소가 있으면 저장 버튼, 없으면 주소 칸에서 시작
-        (prefs.getString("server", null) == null ? server : save).requestFocus();
+        (prefs.getString("server", null) == null && suggest == null ? server : save).requestFocus();
     }
 
     @Override

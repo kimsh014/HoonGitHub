@@ -102,6 +102,8 @@ B. 수정 화면 일곱 개 (매장 POS의 큰 화면과 폰 화면 모두에서
 - serverInfo() : { storeName, stores }. 로그인 없이 된다. 로그인 화면 맨 위에 "이 서버: ○○"(설치 전이면 storeName이 null).
 - notices() : 로그인한 계정의 알림 { passwordResetAt }(없으면 {}). passwordResetAt(밀리초)이 있으면 POS기에서 비밀번호가 바뀐 것이니
   "○월 ○일 ○시 POS기에서 비밀번호가 바뀌었습니다. 연동 키도 새로 만들까요?"를 띄운다. noticesSeen()으로 지운다.
+- sessions() : 이 계정으로 로그인한 기기 [{ device: '안드로이드 · 크롬', ip, lastUsed(밀리초), current(지금 이 기기) }], 최근 순. 로그인 필요.
+- logoutOthers() : 다른 기기 모두 로그아웃. 지금 기기는 새 로그인으로 바뀌어 그대로 쓴다. 수정 화면 "로그인한 기기" 칸에 목록과 함께 둔다(M-11).
 - 첫 설치(signUp)는 POS기에서 http://127.0.0.1:8090/admin.html 로 연 화면에서만 된다. 폰·다른 PC에서는 403("첫 설치는 POS기에서…").
 - listFranchiseStores(), createFranchiseStore(store) : 본사의 가맹점 목록과 등록. 다음 단계라 아직 api.js에 없다.
 - onBoardChange(callback) : 메뉴판 화면의 바로 반영용. board.js가 부르므로 화면에서는 부르지 않는다.
