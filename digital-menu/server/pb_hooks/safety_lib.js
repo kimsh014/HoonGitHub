@@ -71,10 +71,25 @@ function sqlTime(ms) {
   return new Date(ms).toISOString().replace("T", " ")
 }
 
-function clearOldCalls(app) {
+// 시계가 앞으로 뛰면(CMOS 배터리가 나간 POS기를 Windows가 나중에 바로잡음) 틀린 과거 시각으로 만든 오늘 번호가
+// 한꺼번에 "10분 지남"이 되어 피크 중에 사라진다. 1분마다 도는 정리가 3분 넘게 건너뛴 것을 보면(시계가 뜀 또는 절전)
+// 그 뒤 10분 동안은 "10분 지남"으로 지우지 않는다(미래 시각 번호만 지운다). 서버가 켜질 때(bootstrap)는 그대로 지운다.
+const JUMP_SECONDS = 3 * 60
+
+function clearOldCalls(app, tick) {
   const now = Date.now()
-  const old = app.findRecordsByFilter("calls", "created < {:before} || created > {:after}", "", 1000, 0,
-    { before: sqlTime(now - callKeepSeconds() * 1000), after: sqlTime(now + FUTURE_SLACK_SECONDS * 1000) })
+  const keep = callKeepSeconds() * 1000
+  let hold = false
+  if (tick) {
+    const store = app.store()
+    const last = store.get("menuboard_lastTick")
+    if (last && now - last > JUMP_SECONDS * 1000) store.set("menuboard_holdUntil", now + keep)
+    store.set("menuboard_lastTick", now)
+    hold = now < (store.get("menuboard_holdUntil") || 0)
+  }
+  const filter = hold ? "created > {:after}" : "created < {:before} || created > {:after}"
+  const old = app.findRecordsByFilter("calls", filter, "", 1000, 0,
+    { before: sqlTime(now - keep), after: sqlTime(now + FUTURE_SLACK_SECONDS * 1000) })
   old.forEach((r) => app.delete(r))
   return old.length
 }

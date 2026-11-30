@@ -17,7 +17,7 @@ cronAdd("menuboard_backup", "*/30 * * * *", () => {
 
 cronAdd("menuboard_old_calls", "* * * * *", () => {
   const lib = require(`${__hooks}/safety_lib.js`)
-  lib.clearOldCalls($app)
+  lib.clearOldCalls($app, true)
   try { lib.touchClock($app) } catch (err) { $app.logger().error("시계 기록 실패", "error", String(err)) }
 })
 
