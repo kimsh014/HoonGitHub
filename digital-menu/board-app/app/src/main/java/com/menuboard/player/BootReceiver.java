@@ -15,6 +15,9 @@ import android.util.Log;
 public class BootReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context c, Intent i) {
+        // 켜질 때마다 A/S 연결을 잠근다(점검표 R-2: 시계 배터리 없는 셋톱박스에서 정전 뒤 다시 열리지 않게)
+        if (Intent.ACTION_BOOT_COMPLETED.equals(i.getAction())) Remote.clearAdbWindow(c);
+        Watchdog.schedule(c);
         // 백그라운드에서 화면 띄우기 제한은 안드로이드 10부터. 그 아래는 권한 없이 띄운다
         if (Build.VERSION.SDK_INT >= 29 && !Settings.canDrawOverlays(c)) {
             Log.w("MenuBoard", "다른 앱 위에 표시 권한이 없어 자동 실행을 못 합니다: " + i.getAction());

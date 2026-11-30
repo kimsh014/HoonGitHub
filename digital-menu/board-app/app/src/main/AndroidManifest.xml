@@ -74,6 +74,13 @@
             </intent-filter>
         </receiver>
 
+        <!-- 안드로이드 5~7: 화면 엔진이 죽어 앱이 꺼지면 1분 안에 다시 띄운다 (Watchdog.java).
+             메뉴판 프로세스가 연달아 죽어 막혀도 감시는 돌 수 있게 따로 떨어진 프로세스에서 돈다 -->
+        <receiver
+            android:name=".Watchdog"
+            android:exported="false"
+            android:process=":watch" />
+
         <!-- 새 버전 설치 결과(확인 화면 띄우기·실패 기록)를 받는다 -->
         <receiver
             android:name=".InstallReceiver"

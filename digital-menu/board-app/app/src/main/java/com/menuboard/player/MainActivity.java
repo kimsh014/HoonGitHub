@@ -99,6 +99,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         prefs = getSharedPreferences("board", MODE_PRIVATE);
+        Watchdog.schedule(this); // 안드로이드 5~7: 앱이 꺼지면 1분 안에 다시 띄운다
         archive = new File(getFilesDir(), "last.mht");
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (Build.VERSION.SDK_INT >= 28)
@@ -648,6 +649,7 @@ public class MainActivity extends Activity {
         usbReceiver = new BroadcastReceiver() {
             @Override
             public void onReceive(Context c, Intent i) {
+                usbJustMounted = true;
                 main.removeCallbacks(checkUsb);
                 main.postDelayed(checkUsb, 1500); // 파일 시스템이 자리 잡을 틈
             }
@@ -657,10 +659,24 @@ public class MainActivity extends Activity {
         registerReceiver(usbReceiver, f);
     }
 
+    private volatile boolean usbJustMounted; // 방금 USB가 꽂힘 (권한 안내는 이때만, 켤 때마다 띄우지 않게)
+
     private void checkUsb() {
+        boolean mounted = usbJustMounted;
+        usbJustMounted = false;
         new Thread(() -> {
             File file = UsbConfig.find(this);
-            if (file == null) return;
+            if (file == null) {
+                // 안드로이드 6~10 은 권한이 없으면 폴더를 못 읽어 '파일 없음'과 구별이 안 된다. 그때만 안내한다(점검표 M-25)
+                if (mounted && !UsbConfig.canRead(this)) {
+                    String why = "USB 파일을 읽을 권한이 없습니다. PC에서 install-board-app.bat 을 다시 실행하세요";
+                    main.post(() -> { // 꽂을 때마다 알린다
+                        prefs.edit().putString("usbResult", "실패: " + why).apply();
+                        Toast.makeText(this, why, Toast.LENGTH_LONG).show();
+                    });
+                }
+                return;
+            }
             Map<String, String> m;
             String hash;
             try {

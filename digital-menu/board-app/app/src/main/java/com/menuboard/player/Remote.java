@@ -130,17 +130,35 @@ final class Remote {
     static long adbLeftMs(Context c) {
         SharedPreferences p = c.getSharedPreferences("board", Context.MODE_PRIVATE);
         if (p.getInt("adbBoot", -2) != bootCount(c)) return 0; // 다른 부팅에서 연 것
-        return Math.max(0, p.getLong("adbUntilElapsed", 0) - android.os.SystemClock.elapsedRealtime());
+        long left = p.getLong("adbUntilElapsed", 0) - android.os.SystemClock.elapsedRealtime();
+        return Math.max(0, Math.min(left, MAX_ADB_MINUTES * 60_000L)); // 부팅 구분이 틀려도 최대 60분까지만
     }
 
-    /** 이번 부팅을 가리키는 숫자. 안드로이드 7+ 는 부팅 횟수, 그 아래는 부팅한 시각(분)으로 대신한다.
-     *  시계가 바뀌어 부팅 시각이 달라지면 '다른 부팅'으로 보고 잠근다(안전한 쪽). */
+    /** 부팅 때(BootReceiver) A/S 연결 창을 지운다. 부팅 구분에 기대지 않고 재부팅하면 늘 잠긴다. */
+    static void clearAdbWindow(Context c) {
+        c.getSharedPreferences("board", Context.MODE_PRIVATE).edit().remove("adbUntilElapsed").remove("adbBoot").apply();
+        setAdb(c, false);
+    }
+
+    /** 이번 부팅을 가리키는 숫자. 안드로이드 7+ 는 부팅 횟수, 그 아래는 리눅스가 부팅마다 새로 만드는 boot_id.
+     *  시계로 대신하지 않는다: 시계 배터리 없는 셋톱박스는 정전 뒤 늘 같은 시각으로 켜져 '같은 부팅'으로 보일 수 있다.
+     *  boot_id 를 못 읽으면 앱 프로세스마다 다른 값을 써서, 앱이 다시 켜지면 잠긴다(안전한 쪽). */
     private static int bootCount(Context c) {
         if (Build.VERSION.SDK_INT >= 24)
             return Settings.Global.getInt(c.getContentResolver(), Settings.Global.BOOT_COUNT, -1);
-        long bootMs = System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime();
-        return (int) (bootMs / 60000);
+        if (legacyBootId == 0) {
+            int id = 0;
+            try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader("/proc/sys/kernel/random/boot_id"))) {
+                String line = r.readLine();
+                if (line != null) id = line.trim().hashCode();
+            } catch (Exception ignored) {
+            }
+            legacyBootId = id != 0 && id != -1 && id != -2 ? id : 1000 + new java.util.Random().nextInt(1 << 30);
+        }
+        return legacyBootId;
     }
+
+    private static int legacyBootId;
 
     static boolean canAdb(Context c) {
         return c.checkPermission(Manifest.permission.WRITE_SECURE_SETTINGS, android.os.Process.myPid(),

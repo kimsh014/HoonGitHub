@@ -74,13 +74,23 @@ final class UsbConfig {
             if (depth == 0 && java.util.Arrays.asList(SKIP).contains(k.getName())) continue;
             if (!k.isDirectory()) continue;
             File f = new File(k, FILE);
-            if (f.isFile()) return f;
+            if (f.isFile() && removable(k)) return f;
             if (depth < 2) {
                 File deeper = search(k, depth + 1);
                 if (deeper != null) return deeper;
             }
         }
         return null;
+    }
+
+    /** 꽂는 저장 장치인지. 내장 저장공간(예: /mnt/internal_sd)에 남은 menuboard.txt 는 읽지 않는다(점검표 R-4).
+     *  안드로이드가 모르는 경로면 이름에 usb·udisk·otg 가 들어간 곳만 믿는다. */
+    private static boolean removable(File dir) {
+        try {
+            return Environment.isExternalStorageRemovable(dir);
+        } catch (RuntimeException e) {
+            return dir.getPath().toLowerCase().matches(".*(usb|udisk|otg).*");
+        }
     }
 
     static boolean canRead(Context c) {
