@@ -59,7 +59,9 @@ final class Remote {
                 // (잘못 옮겼다가 이전 POS기로 되돌릴 때 새 TV로 다시 등록되지 않게, B-51). 지금 토큰은 보관해 둔다.
                 stash(p, tokenServer, token);
                 String old = stashed(p, server);
-                if (old != null && knows(server, old) == Boolean.TRUE) {
+                Boolean ko = old == null ? Boolean.FALSE : knows(server, old);
+                if (ko == null) return null; // 묻지 못함: 새로 등록하지 않고 다음 보고 때 다시(목록에 TV가 겹치지 않게)
+                if (ko) {
                     p.edit().putString("deviceToken", old).putString("deviceServer", server).apply();
                     token = old;
                     Log.i(TAG, "이 서버에서 예전에 받은 토큰으로 같은 TV로 이어서 씁니다");

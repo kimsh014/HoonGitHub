@@ -309,6 +309,7 @@ public class MainActivity extends Activity {
         String old = p.getString("server", null);
         if (!server.trim().equals(old)) {
             e.remove("storeId"); // 다른 서버: 매장 번호는 다시 배운다
+            e.remove("downSinceWall"); // 옛 서버의 끊긴 시각을 새 서버에 이어 세지 않는다
             if (old != null) e.putString("prevServer", old); // 잘못 바꿨을 때 설정 화면에서 되돌리기(B-51)
         }
         e.apply();
@@ -434,12 +435,13 @@ public class MainActivity extends Activity {
             // 끊긴 시각을 앱 설정에도 적어, 앱이 다시 떠도(Watchdog·정전) "N분째"와 새 POS기 제안의 1시간을 이어 센다(B-11)
             long now = System.currentTimeMillis(), was = prefs.getLong("downSinceWall", 0), el = android.os.SystemClock.elapsedRealtime();
             long ago = was > 0 ? now - was : -1;
-            if (ago >= 0 && ago < 60L * 24 * 3600 * 1000 && ago < el) downSince = el - ago;
+            // 정전·재부팅 뒤에는 부팅 후 경과 시간이 짧아 downSince가 음수가 될 수 있다(그래도 차이 계산은 맞다)
+            if (ago >= 0 && ago < 60L * 24 * 3600 * 1000) downSince = el - ago;
             else { downSince = el; prefs.edit().putLong("downSinceWall", now).apply(); }
-            if (downSince == 0) downSince = 1;
+            if (downSince == 0) downSince = -1; // 0은 "연결됨" 뜻이라 피한다
         }
         if (ok) {
-            if (downSince != 0) prefs.edit().remove("downSinceWall").apply();
+            if (prefs.contains("downSinceWall")) prefs.edit().remove("downSinceWall").apply(); // 다시 뜬 뒤 바로 붙어도 지운다
             downSince = 0; offerServer = null;
         }
         showDown();
