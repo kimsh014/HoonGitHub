@@ -151,11 +151,21 @@
     x.onerror = function () { done('') }
     x.send()
     function done(text) {
-      sheetText[href] = text
+      sheetText[href] = absoluteUrls(text, href)
       loading--
       refresh()
       if (window.refit) window.refit()
     }
+  }
+
+  // 테마 파일 안의 url(무늬.png)는 그 파일(themes/) 기준 주소다. 내용을 페이지의 <style>로 옮기면 페이지 기준이 되므로
+  // 옮기기 전에 테마 파일 기준의 전체 주소로 바꿔 둔다. data:·http·/ 로 시작하는 것은 그대로.
+  function absoluteUrls(text, base) {
+    var dir = base.replace(/[?#].*$/, '').replace(/[^\/]*$/, '')
+    return text.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, function (all, q, u) {
+      if (/^(data:|[a-z][a-z0-9+.-]*:|\/|#)/i.test(u)) return all
+      return 'url(' + q + dir + u + q + ')'
+    })
   }
 
   window.cssVars = { set: set, refresh: refresh, loading: function () { return loading } }
