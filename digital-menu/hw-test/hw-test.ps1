@@ -948,7 +948,8 @@ $script:Checks['adb.info'] = {
     elseif ($wv -match ' (\d+)\.' -and [int]$Matches[1] -lt 49) { $notes += "옛 WebView(크롬 $($Matches[1])): 옛 방식으로 그림. 화면을 눈으로 꼭 확인" }
     if ($null -ne $freeMB -and $freeMB -lt 1024) { $fails += '/data 빈 공간 1GB 미만' }
     if ($props['ro.adb.secure'] -ne '1') { $notes += '펌웨어 ADB 인증이 꺼져 있음(R-1, 보드 업체 요청 항목)' }
-    if ($props['ro.board.platform'] -notmatch 'rk3568|rk356x') { $notes += "보드 칩이 rk3568이 아님($($props['ro.board.platform']))" }
+    # 판매 기종 칩: CTF3568(rk3568), IOT-3288A(rk3288). 목록 밖이면 합격 시험(H-35)을 따로 해야 하는 기종이다
+    if ($props['ro.board.platform'] -notmatch 'rk3568|rk356x|rk3288') { $notes += "판매 기종(CTF3568 rk3568, IOT-3288A rk3288)이 아닌 칩($($props['ro.board.platform'])): H-35 합격 시험 필요" }
     if ($notes.Count) { $d += ' — 참고: ' + ($notes -join ', ') }
     if ($fails.Count) { return (Res 'fail' ("$d — " + ($fails -join ', ')) $props @($file)) }
     return (Res 'pass' $d $props @($file))
