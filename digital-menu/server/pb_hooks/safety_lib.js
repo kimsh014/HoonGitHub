@@ -259,6 +259,8 @@ function touchSession(app, userId, ua, ip) {
   mine[key] = { device: deviceName(ua), ip: String(ip || ""), lastUsed: now }
   const keys = Object.keys(mine).sort((a, b) => mine[b].lastUsed - mine[a].lastUsed)
   keys.slice(SESSION_KEEP).forEach((k) => { delete mine[k] })
+  // 30일(로그인 유지 기간) 넘게 안 쓴 기록은 지운다: 이미 끊긴 로그인이고, 주소를 오래 들고 있지 않게
+  Object.keys(mine).forEach((k) => { if (now - mine[k].lastUsed > 30 * 24 * 3600 * 1000) delete mine[k] })
   all[userId] = mine
   $os.writeFile(sessionFile(app), JSON.stringify(all), 0o600)
 }

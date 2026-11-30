@@ -87,6 +87,7 @@ routerAdd("POST", "/api/menuboard/local-reset", (e) => {
   }
   user.setPassword(password) // 토큰 키도 바뀌어 예전 로그인은 모두 끊긴다
   e.app.save(user)
+  try { lib.clearSessions(e.app, user.id) } catch (err) {} // 비밀번호가 바뀌면 모든 로그인이 끊기므로 기기 목록도 비운다
   try { lib.notePasswordReset(e.app, user.id) } catch (err) { e.app.logger().error("비밀번호 바뀜 기록 실패", "error", String(err)) }
   e.app.logger().warn("POS기에서 비밀번호를 다시 정함", "email", user.email())
   return e.json(200, { email: user.email() })

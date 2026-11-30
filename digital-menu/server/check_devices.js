@@ -39,11 +39,13 @@ async function main() {
   await fails('매장이 없을 때 등록', 400, 'POST', '/api/menuboard/devices/register', {})
   await ok('첫 설치', 'POST', '/api/menuboard/setup', { email: 'owner@menu.test', password: 'password-1234', storeName: '천장가게' })
   const login = await ok('로그인', 'POST', '/api/collections/users/auth-with-password', { identity: 'owner@menu.test', password: 'password-1234' })
+  assert.strictEqual((await ok('TV 없는 서버 정보', 'GET', '/api/menuboard/server-info')).devices, 0)
   const owner = auth(login.token)
   const sid = login.record.store
 
   // ── TV 등록과 보고 ──
   const reg = await ok('등록', 'POST', '/api/menuboard/devices/register', { model: 'RK3568', version: '1.2' })
+  assert.strictEqual((await ok('TV 있는 서버 정보', 'GET', '/api/menuboard/server-info')).devices, 1) // 옆 가게처럼 TV가 있는 서버는 새 POS기로 제안하지 않는다(B-51)
   assert.strictEqual(reg.store, sid)
   assert.match(reg.token, /^mbdev_/)
   const tv = dev(reg.token)

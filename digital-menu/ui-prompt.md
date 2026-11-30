@@ -99,7 +99,7 @@ B. 수정 화면 일곱 개 (매장 POS의 큰 화면과 폰 화면 모두에서
 - health() : 서버 상태 { ok: true, behindSeconds }. 로그인 없이 된다. 수정 화면이 15초마다 불러, 실패(err.network)하면
   맨 위에 크게 "서버가 꺼져 있습니다", behindSeconds가 0이 아니면 "POS기 시계가 N시간 과거로 가 있습니다"를 띄운다.
 - confirmClock() : 시계 경고 지우기("시계가 맞습니다" 단추). 로그인 필요.
-- serverInfo() : { storeName, stores }. 로그인 없이 된다. 로그인 화면 맨 위에 "이 서버: ○○"(설치 전이면 storeName이 null).
+- serverInfo() : { storeName, stores, devices(등록된 TV 수) }. 로그인 없이 된다. 로그인 화면 맨 위에 "이 서버: ○○"(설치 전이면 storeName이 null).
 - notices() : 로그인한 계정의 알림 { passwordResetAt }(없으면 {}). passwordResetAt(밀리초)이 있으면 POS기에서 비밀번호가 바뀐 것이니
   "○월 ○일 ○시 POS기에서 비밀번호가 바뀌었습니다. 연동 키도 새로 만들까요?"를 띄운다. noticesSeen()으로 지운다.
 - sessions() : 이 계정으로 로그인한 기기 [{ device: '안드로이드 · 크롬', ip, lastUsed(밀리초), current(지금 이 기기) }], 최근 순. 로그인 필요.

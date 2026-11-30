@@ -385,14 +385,14 @@ function drawSessions() {
       return el('li', { textContent: s.device + ' (' + s.ip + ') · 마지막 사용 ' + when + (s.current ? ' · 지금 이 기기' : '') })
     })
     fill($('sessions'), [
-      el('p', { className: 'note', textContent: '이 계정으로 로그인한 기기입니다. 모르는 기기가 있거나 직원이 그만뒀으면 다른 기기를 모두 로그아웃하세요. 비밀번호도 알던 사람이면 POS기에서 비밀번호도 바꾸세요.' }),
+      el('p', { className: 'note', textContent: '이 계정으로 로그인한 기기입니다. 모르는 기기가 있거나 직원이 그만뒀으면 다른 기기를 모두 로그아웃하세요. 비밀번호도 알던 사람이면 POS기에서 비밀번호를 바꾸고, 아래 POS·키오스크 연동 키도 새로 만드세요. 기록은 브라우저와 주소 기준이라 같은 폰이 두 줄로 보일 수 있습니다.' }),
       el('ul', {}, rows.length ? rows : [el('li', { textContent: '기록이 아직 없습니다.' })]),
       button('다른 기기 모두 로그아웃', function () {
-        if (!confirm('이 기기만 남기고 이 계정으로 로그인한 다른 폰·PC를 모두 로그아웃할까요?\n다른 기기에서는 다시 로그인해야 합니다.')) return
+        if (!confirm('이 기기만 남기고 이 계정으로 로그인한 다른 폰·PC를 모두 로그아웃할까요?\n매장 POS기의 수정 화면도 끊깁니다. 직원이 쓰는 중이면 다시 로그인해야 하니 영업 중이면 마감 뒤에 누르세요.\n(번호 키패드·키오스크·TV는 끊기지 않습니다.)')) return
         api.logoutOthers().then(function () { say('다른 기기를 모두 로그아웃했습니다.'); drawSessions() }, function (err) { failed(err, '다른 기기 로그아웃') })
       }),
     ])
-  }, function () {})
+  }, function (err) { fill($('sessions'), [el('p', { className: 'note', textContent: '로그인한 기기 목록을 읽지 못했습니다. 다시 열어 보세요.' })]) })
 }
 
 // ── 이 서버의 매장 이름 (M-41) ──

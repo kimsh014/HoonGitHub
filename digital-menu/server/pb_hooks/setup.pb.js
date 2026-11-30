@@ -52,5 +52,7 @@ routerAdd("GET", "/api/menuboard/store", (e) => {
 // { storeName: "우리카페" | null(아직 설치 전), stores: 가맹점이 아닌 매장 수 }
 routerAdd("GET", "/api/menuboard/server-info", (e) => {
   const stores = e.app.findRecordsByFilter("stores", "kind != 'franchise'", "", 2, 0)
-  return e.json(200, { storeName: stores.length === 1 ? stores[0].getString("name") : null, stores: stores.length })
+  // devices: 이 서버에 등록된 TV 수. TV는 0대인 서버(백업 없이 새로 깐 POS기)만 "새 POS기"로 제안한다(B-48, B-51).
+  return e.json(200, { storeName: stores.length === 1 ? stores[0].getString("name") : null, stores: stores.length,
+    devices: e.app.countRecords("devices") })
 })
