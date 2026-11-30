@@ -54,15 +54,17 @@ B. 수정 화면 일곱 개 (매장 POS의 큰 화면과 폰 화면 모두에서
 - badge는 "new"(신메뉴), "best"(인기), null 중 하나.
 - posCode는 POS 상품 코드(없으면 null). TV 화면에는 보이지 않고, 수정 화면에서 넣고 고친다.
 - type은 "grid"(사진 격자형), "list"(목록 + 큰 사진형), "promo"(홍보 화면), "calls"(번호 전용 화면).
-- calls는 직원이 부른 번호(1~9999). 가장 최근에 부른 번호가 맨 앞이고, 최대 30개까지 온다.
+- calls는 직원이 부른 번호(1~9999). 가장 최근에 부른 번호가 맨 앞이고(순서는 서버 일련번호라 POS기 시계와 상관없다), 최대 30개까지 온다.
+  화면에 다 못 넣으면 넣은 만큼 보이고 끝에 "외 N개"를 붙인다(번호 전용 화면은 지금 번호 1 + 앞 번호 8까지).
 - lastCallAt은 calls 맨 앞 번호를 부른 시각(밀리초, 번호가 없으면 null). 직원이 같은 번호를 '다시 부르기'하면 calls는 그대로이고 이 값만 바뀐다. 화면은 맨 앞 번호나 이 값이 바뀌면 새 번호로 보고 강조(깜빡임)한다.
 - callBand가 true인 화면(grid·list·promo)은 아래쪽에 번호 띠를 붙인다. calls 화면에는 callBand가 없다.
 
 # 계약 2: 화면이 부르는 api.js 함수 (모두 Promise를 돌려준다)
 - 부르는 방식: 화면에서 <script src="api.js"></script>로 불러오면 전역 객체 api가 생긴다.
   api.getBoard(storeId).then(function (board) { ... }) 처럼 부른다. import/export(모듈)는 쓰지 않는다.
-- 실패하면 Promise가 Error로 거절된다. err.message에 사유, err.status에 상태 코드가 있다.
-  사유는 아직 서버의 영어 문장이 섞여 온다. 지금은 그대로 보여 주고, 한글로 바꾸는 일은 다른 담당자가 한다.
+- 실패하면 Promise가 Error로 거절된다. err.message에 사장님이 읽을 한국어 문장, err.status에 상태 코드가 있다.
+  서버에 닿지 못하면(서버 꺼짐·와이파이 끊김) err.network가 true이고 err.status는 0이다. 저장 중이었다면 서버가 받았는지 알 수 없으니,
+  연결이 돌아온 뒤 목록을 다시 읽어 보여 준다. 입력 칸 오류는 "이름: 비어 있으면 안 됩니다"처럼 온다. 원래 서버 문장은 err.serverMessage.
 - 인자와 돌려받는 값의 모양은 getBoard가 돌려주는 모양 그대로다. 수정할 때는 id를 넣고, 새로 만들 때는 id를 뺀다.
 - getBoard(storeId) : 메뉴판 전체 (위 데이터 모양). TV 화면과 수정 화면이 같이 쓴다.
   items는 구역 구분 없이 order 순서로 온다. 화면에서 sectionId로 묶는다. 사진이 없으면 photoUrl은 null
@@ -71,6 +73,8 @@ B. 수정 화면 일곱 개 (매장 POS의 큰 화면과 폰 화면 모두에서
 - login(email, password) : { kind, storeId }를 돌려줌. kind는 hq·franchise·independent 중 하나.
   로그인은 이 기기(브라우저)에 저장되어 아래 저장 함수들이 쓴다.
 - session() : 이 기기에 저장된 로그인 { kind, storeId } 또는 null. 수정 화면을 열 때 로그인 화면을 건너뛸지 정한다.
+  열 때 서버에 로그인 연장을 청한다. 로그인이 끝났으면(30일 넘게 안 씀, 비밀번호 바뀜) null이 오니 "로그인이 끝났습니다. 다시 로그인해 주세요."를 띄운다.
+  서버에 닿지 못하면 저장된 로그인을 그대로 돌려준다. login·session을 부른 화면은 열려 있는 동안 1시간마다 저절로 연장된다.
 - logout() : 이 기기의 로그인을 지운다.
 - saveItem(storeId, item) : 메뉴 추가·수정. 저장한 메뉴의 id를 돌려준다.
   새 사진은 item.photoFile에 파일(input type=file의 File)로 담고, 사진을 지우려면 item.photoUrl을 null로 둔다.
@@ -89,8 +93,16 @@ B. 수정 화면 일곱 개 (매장 POS의 큰 화면과 폰 화면 모두에서
 - callNumber(storeId, number) : 번호(1~9999)를 부른다. 이미 부른 번호면 맨 앞으로 옮긴다.
   가맹점 계정도 부를 수 있다. 매장마다 최근 30개만 남고 나머지는 서버가 지운다.
 - clearCalls(storeId, number) : 부른 번호 하나를 지운다. number를 빼면 그 매장 번호를 모두 지운다.
-- listDevices(storeId) : 이 매장에 붙은 TV 목록 [{ id, name, screen }]. screen은 그 TV가 띄운 화면 번호(모르면 null).
-  로그인한 매장 계정만 읽을 수 있다. 수정 화면이 "이 화면을 띄운 TV"를 알려 주는 데 쓴다(못 읽으면 일반 문구로).
+- listDevices(storeId) : 이 매장에 붙은 TV 목록 [{ id, name, screen, lastSeen }]. screen은 그 TV가 띄운 화면 번호(모르면 null).
+  lastSeen은 TV가 마지막으로 보고한 시각(유닉스 초, 0이면 아직 없음). TV는 15초마다 보고하므로 90초 넘게 소식이 없으면 끊긴 것이다.
+  로그인한 매장 계정만 읽을 수 있다. 수정 화면이 "이 화면을 띄운 TV"와 "TV 2가 12:31부터 끊김"을 알려 주는 데 쓴다(못 읽으면 일반 문구로).
+- health() : 서버 상태 { ok: true, behindSeconds }. 로그인 없이 된다. 수정 화면이 15초마다 불러, 실패(err.network)하면
+  맨 위에 크게 "서버가 꺼져 있습니다", behindSeconds가 0이 아니면 "POS기 시계가 N시간 과거로 가 있습니다"를 띄운다.
+- confirmClock() : 시계 경고 지우기("시계가 맞습니다" 단추). 로그인 필요.
+- serverInfo() : { storeName, stores }. 로그인 없이 된다. 로그인 화면 맨 위에 "이 서버: ○○"(설치 전이면 storeName이 null).
+- notices() : 로그인한 계정의 알림 { passwordResetAt }(없으면 {}). passwordResetAt(밀리초)이 있으면 POS기에서 비밀번호가 바뀐 것이니
+  "○월 ○일 ○시 POS기에서 비밀번호가 바뀌었습니다. 연동 키도 새로 만들까요?"를 띄운다. noticesSeen()으로 지운다.
+- 첫 설치(signUp)는 POS기에서 http://127.0.0.1:8090/admin.html 로 연 화면에서만 된다. 폰·다른 PC에서는 403("첫 설치는 POS기에서…").
 - listFranchiseStores(), createFranchiseStore(store) : 본사의 가맹점 목록과 등록. 다음 단계라 아직 api.js에 없다.
 - onBoardChange(callback) : 메뉴판 화면의 바로 반영용. board.js가 부르므로 화면에서는 부르지 않는다.
 
