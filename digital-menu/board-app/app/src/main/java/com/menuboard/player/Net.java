@@ -5,12 +5,14 @@ import android.net.ConnectivityManager;
 import android.net.LinkAddress;
 import android.net.LinkProperties;
 import android.net.Network;
+import android.os.Build;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.Inet4Address;
 import java.net.InetAddress;
+import java.net.NetworkInterface;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -156,7 +158,8 @@ final class Net {
     }
 
     private static byte[] localIPv4(Context ctx) {
-        ConnectivityManager cm = ctx.getSystemService(ConnectivityManager.class);
+        if (Build.VERSION.SDK_INT < 23) return localIPv4Legacy(); // getActiveNetwork 는 안드로이드 6+
+        ConnectivityManager cm = (ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
         Network n = cm == null ? null : cm.getActiveNetwork();
         LinkProperties lp = n == null ? null : cm.getLinkProperties(n);
         if (lp == null) return null;
@@ -165,5 +168,22 @@ final class Net {
             if (ip instanceof Inet4Address && !ip.isLoopbackAddress()) return ip.getAddress();
         }
         return null;
+    }
+
+    /** 안드로이드 5: 켜진 랜·와이파이 장치에서 내부망(사설) IPv4 주소를 찾는다. 유선(eth)을 먼저 본다. */
+    private static byte[] localIPv4Legacy() {
+        byte[] wifi = null;
+        try {
+            for (NetworkInterface nif : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                if (!nif.isUp() || nif.isLoopback()) continue;
+                for (InetAddress ip : Collections.list(nif.getInetAddresses())) {
+                    if (!(ip instanceof Inet4Address) || !ip.isSiteLocalAddress()) continue;
+                    if (nif.getName().startsWith("eth")) return ip.getAddress();
+                    if (wifi == null) wifi = ip.getAddress();
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return wifi;
     }
 }

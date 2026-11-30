@@ -2,11 +2,14 @@
 // 알림이 없어도 주기적으로 다시 받아 renderBoard(board, screenNo)를 부른다. renderBoard는 index.html(UI 담당)이 정의한다.
 // 주소: /?screen=화면번호   (선택: &zoom=글자배율%, 기본 100 / &refresh=초, 기본 300 / &store=매장번호, 서버에 매장이 여럿일 때만)
 (function () {
-  var params = new URLSearchParams(location.search)
-  var storeId = params.get('store') // 없으면 api.getBoard가 서버의 하나뿐인 매장을 찾는다
-  var screenNo = Number(params.get('screen')) || 1
-  var zoom = Number(params.get('zoom'))
-  var refreshMs = (Number(params.get('refresh')) || 300) * 1000 // 실시간 알림을 놓쳤을 때의 안전망
+  function param(name) { // URLSearchParams는 크롬 49+ 라서 안드로이드 5 WebView에 없다
+    var m = new RegExp('[?&]' + name + '=([^&#]*)').exec(location.search)
+    return m ? decodeURIComponent(m[1].replace(/\+/g, ' ')) : null
+  }
+  var storeId = param('store') // 없으면 api.getBoard가 서버의 하나뿐인 매장을 찾는다
+  var screenNo = Number(param('screen')) || 1
+  var zoom = Number(param('zoom'))
+  var refreshMs = (Number(param('refresh')) || 300) * 1000 // 실시간 알림을 놓쳤을 때의 안전망
   var RETRY_MS = 15000 // 아직 한 번도 못 받았으면 5분을 기다리지 않고 다시 시도한다
   var CHANGE_DELAY_MS = 300 // 저장 한 번에 알림이 여러 개 오므로 잠깐 모았다가 한 번만 받는다
   var shown = null // 지금 화면에 떠 있는 데이터 (JSON 문자열)
@@ -18,7 +21,10 @@
   var STALE_CALLS_MS = 60000 // 서버와 이만큼 끊기면 떠 있는 호출 번호를 숨긴다(점검표 B-4: 지난 번호를 보고 손님이 받으러 옴)
 
   // 화면 크기(35~66인치)마다 설치자가 조절하는 글자 배율. index.html이 글자 크기에 var(--zoom, 1)을 곱한다
-  if (zoom > 0) document.documentElement.style.setProperty('--zoom', zoom / 100)
+  if (zoom > 0) {
+    if (window.cssVars) cssVars.set('--zoom', zoom / 100) // legacy.js: CSS 변수가 없는 옛 브라우저면 값을 바꿔 넣는다
+    else document.documentElement.style.setProperty('--zoom', zoom / 100)
+  }
 
   function say(text) {
     if (!status) {
