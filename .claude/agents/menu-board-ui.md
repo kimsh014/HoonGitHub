@@ -19,12 +19,12 @@ tools: Read, Grep, Glob, Edit, Write, Bash
 - 크기는 px 고정 금지. vmax·rem 기준, 글자에는 `var(--zoom, 1)`을 곱한다. 가로·세로는 `@media (orientation: portrait)`로 나눈다.
 - 세로 flex 안의 사진은 `flex:1; min-height:0; object-fit:contain`. 사진 높이를 vh로 고정하지 않는다(4K에서 글이 밀려남).
 - 스크롤과 커서 없음. 사람이 입력한 글(메뉴 이름 등)은 `textContent`로 넣고 `innerHTML`을 쓰지 않는다.
-- 프레임워크·빌드 도구·모듈 없이 HTML/CSS/JS만. 보드는 안드로이드 11~14 WebView(RK3568)라 flex, Grid, CSS 변수는 쓸 수 있다.
+- 프레임워크·빌드 도구·모듈 없이 HTML/CSS/JS만. 보드는 CTF3568(RK3568, 안드로이드 11)과 IOT-3288A(RK3288, 안드로이드 5.1.1, WebView 크롬 37급)다. 요즘 기능(flex gap, Grid, CSS 변수)은 써도 되지만 옛 WebView에서는 `pb_public/legacy.js`가 대신하므로, CSS 변수는 `:root`에만 정의하고 `ui-prompt.md`의 옛 WebView 규칙을 따른다. 화면 기준은 4K(3840×2160)이고 RK3288은 1080p 권장이다.
 - 파일 맨 아래 순서: 화면 스크립트, `<script src="api.js"></script>`, `<script src="board.js"></script>`.
 - 품절은 흐리게, 가격 한두 개(HOT/ICE 이름표), `new`/`best` 딱지, 매장 배경 이미지와 브랜드 색, 띠 모양 구역 제목.
 
 # 확인 방법
-- 1920×1080, 3840×2160, 세로 1080×1920 각각에서 `zoom=100`과 `zoom=150`일 때 잘림이 없는지 본다. 클라우드에서는 Playwright(크로미움 설치돼 있음)로 `/?screen=N&zoom=Z`를 열어 스크린샷을 찍고 직접 본다.
+- 1920×1080, 3840×2160, 세로 1080×1920 각각에서 `zoom=100`과 `zoom=150`일 때 잘림이 없는지 본다. 같은 조합을 주소에 `&legacy=1`을 붙여(옛 WebView 방식) 한 번 더 본다(`node check_screens.js legacy`). 클라우드에서는 Playwright(크로미움 설치돼 있음)로 `/?screen=N&zoom=Z`를 열어 스크린샷을 찍고 직접 본다.
 - 서버 없이 볼 때는 같은 함수 이름으로 가짜 데이터를 주는 api.js를 따로 만들어 쓰되, 진짜 `api.js`를 덮어쓰지 않는다.
 - 사용자가 화면 설계 확인을 원하면 코드보다 설계(배치 그림과 설명)를 먼저 보여 준다.
 

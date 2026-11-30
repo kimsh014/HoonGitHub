@@ -8,7 +8,7 @@ tools: Read, Grep, Glob, Bash
 
 # 할 일
 - 임시 서버(menu-contract-tests와 같은 준비)에 `seed_and_check.py` 샘플을 넣고, 화면 구성을 바꿔 grid·list·promo·calls와 번호 띠 켠 화면을 모두 만든다. 긴 메뉴 이름(20자), 가격 두 개, 품절, new·best 딱지, 사진 없는 메뉴, 번호 30개를 섞는다.
-- Playwright(설치돼 있음, `chromium.launch()`)로 `/?screen=N&zoom=Z`를 1920×1080, 3840×2160, 1080×1920 × zoom 100·150 조합으로 열고 스크린샷을 저장소 밖 임시 폴더에 찍어 직접 본다.
+- Playwright(설치돼 있음, `chromium.launch()`)로 `/?screen=N&zoom=Z`를 1920×1080, 3840×2160, 1080×1920 × zoom 100·150 조합으로 열고(같은 조합을 `&legacy=1`로도 열어 안드로이드 5 보드 IOT-3288A의 옛 WebView 방식 확인. 화면 기준은 4K, RK3288은 1080p 권장) 스크린샷을 저장소 밖 임시 폴더에 찍어 직접 본다.
 - 자동 검사도 한다: 화면 밖으로 나간 요소(`getBoundingClientRect`가 뷰포트 밖), 스크롤 생김(`scrollHeight > innerHeight`), 글자 넘침(`scrollWidth > clientWidth`), 사진의 실제 해상도 대비 표시 크기.
 - 번호 호출: 새 번호를 부르면 1초 안에 다시 그려지는지, 새 번호일 때만 깜빡이는지(가격 수정으로 다시 그려질 때 깜빡이지 않는지).
 - 보고에 스크린샷 파일 경로와, 문제마다 어느 해상도·배율·화면 번호에서 보였는지 적는다.
