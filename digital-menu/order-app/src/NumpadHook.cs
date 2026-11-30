@@ -86,6 +86,7 @@ namespace MenuBoardKeypad
             }
             switch (scan)
             {
+                case 0x1C: key = PadKey.MainEnter; return true; // 큰 Enter: 치던 번호가 있을 때만 가져간다(MainForm.OnHookKey)
                 case 0x52: key = PadKey.D0; return true;
                 case 0x4F: key = PadKey.D1; return true;
                 case 0x50: key = PadKey.D2; return true;

@@ -33,6 +33,7 @@ namespace MenuBoardKeypad.Tests
                 switch (c)
                 {
                     case 'E': key = PadKey.Enter; break;
+                    case 'M': key = PadKey.MainEnter; break; // 큰 Enter
                     case '.': key = PadKey.Dot; break;
                     case '+': key = PadKey.Plus; break;
                     case '-': key = PadKey.Minus; break;
@@ -167,9 +168,26 @@ namespace MenuBoardKeypad.Tests
             True(!k.Tick(now.AddSeconds(5)), "5초는 그대로");
             True(k.Tick(now.AddSeconds(11)), "10초 지나면 비움");
             Eq(k.Buffer, "", "비운 입력");
+            Eq(k.DroppedNumber, 12, "버린 번호를 알려 줌(M-39)");
             Type(k, "-");
             now = now.AddSeconds(20);
             Sent(Type(k, "7E"), CallAction.Call, 7, "오래 지난 빼기 모드는 풀림");
+
+            // M-39: 큰 Enter도 Enter와 같다(가져갈지는 번호 창이 HasInput으로 정한다)
+            k = Fresh();
+            Sent(Type(k, "33M"), CallAction.Call, 33, "숫자 + 큰 Enter");
+
+            // M-40: Enter 한 번 더를 기다리는 동안 입력칸 "47 ?", 빼기는 "−15 ?", 기다리기가 끝나면 지움
+            k = Fresh(101, 100);
+            Type(k, "201E");
+            True(k.Confirming, "확인 기다리는 중");
+            Eq(k.InputText(), "201 ?", "확인 기다리는 입력칸");
+            k.Tick(now.AddSeconds(9));
+            True(!k.Confirming, "8초 지나면 확인 기다리기 끝");
+            k = Fresh(15, 14);
+            Type(k, "-E");
+            Eq(k.InputText(), "−15 ?", "빼기 확인 입력칸");
+            Eq(k.ConfirmAction, CallAction.Cancel, "빼기 확인");
 
             Eq(KeypadLogic.ResultMessage(CallAction.Call, 7, "called"), "7번을 TV에 띄웠습니다.", "결과 문장");
 

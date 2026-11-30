@@ -241,6 +241,8 @@ namespace MenuBoardKeypad
         {
             if (!settings.CaptureNumpad || settingsOpen) return false;
             if (key == PadKey.Back && !logic.HasInput) return false; // 치던 번호가 없으면 Backspace는 판매 프로그램 것
+            // 큰 Enter도 치던 번호가 있을 때만(M-39). 숫자패드로 47을 치고 습관처럼 큰 Enter를 눌러도 번호가 나간다.
+            if (key == PadKey.MainEnter && !logic.HasInput) return false;
             if (!repeat) BeginInvoke(new MethodInvoker(delegate { HandleKey(key); }));
             return true;
         }
@@ -301,6 +303,14 @@ namespace MenuBoardKeypad
             string input = logic.InputText();
             lblInput.Text = input.Length > 0 ? input : "–";
             lblInput.ForeColor = logic.Mode == CallAction.Cancel ? Bad : logic.Mode == CallAction.Recall ? Warn : Color.Black;
+            // Enter 한 번 더를 기다리는 동안(M-40): 부르기·다시는 주황 "47 ?", 빼기는 빨간 "−47 ?"
+            if (logic.Confirming)
+            {
+                bool cancel = logic.ConfirmAction == CallAction.Cancel;
+                lblInput.BackColor = cancel ? Color.FromArgb(255, 205, 205) : Color.FromArgb(255, 214, 153);
+                lblInput.ForeColor = cancel ? Bad : Color.Black;
+            }
+            else lblInput.BackColor = Color.FromArgb(248, 248, 248);
             bool connected = serverError == null && lastServerOk != DateTime.MinValue;
             if (settings.Key.Length == 0)
             {
@@ -335,7 +345,12 @@ namespace MenuBoardKeypad
         void OnTick()
         {
             DateTime now = DateTime.Now;
-            if (logic.Tick(now)) Notify(Tone.None, "입력이 멈춰 지웠습니다.");
+            if (logic.Tick(now))
+            {
+                // 치다 만 번호를 말없이 버리면 직원은 부른 줄 안다(M-39): 경고음과 함께 알린다
+                if (logic.DroppedNumber > 0) Notify(Tone.Warn, logic.DroppedNumber + "번을 보내지 않았습니다. 입력이 10초 멈춰 지웠습니다. 다시 번호 + Enter.");
+                else Notify(Tone.None, "입력이 멈춰 지웠습니다.");
+            }
             if (now > messageUntil && lblMessage.Text.Length > 0 && serverError == null) lblMessage.Text = "";
             if (selected > 0 && now - selectedAt > TimeSpan.FromSeconds(10)) SelectNumber(-1);
             // 판매 프로그램이 전체 화면·항상 위로 떠도 다시 위로 (포커스는 건드리지 않음)
@@ -479,6 +494,7 @@ namespace MenuBoardKeypad
         }
 
         List<int> drawn = new List<int>();
+        const int TvShows = 9; // TV 번호 전용 화면에 보이는 번호 수(index.html: 지금 번호 1 + MAX_PREV 8)
 
         void DrawNumbers(List<int> list)
         {
@@ -495,6 +511,8 @@ namespace MenuBoardKeypad
                 b.Font = new Font(Font.FontFamily, i == 0 ? 14f : 12f, FontStyle.Bold);
                 b.FlatStyle = FlatStyle.Flat;
                 b.BackColor = i == 0 ? Color.FromArgb(255, 236, 200) : Color.White;
+                // TV 번호 전용 화면에 안 보이는 번호(10번째부터, B-39)는 흐리게. TV에는 "외 N개"로 나온다.
+                if (i >= TvShows) b.ForeColor = Color.DarkGray;
                 b.TabStop = false;
                 b.Click += delegate { SelectNumber(selected == n ? -1 : n); };
                 numbers.Controls.Add(b);
