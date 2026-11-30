@@ -126,7 +126,7 @@ function card(d) {
   if (want && d.rev > (r.rev || 0)) now += '  (바꾼 설정 적용 기다리는 중)'
   box.appendChild(el('div', now, 'muted'))
   // 오늘 여러 번 다시 켜진 TV(B-37): 메모리 부족·전원 불안정을 의심한다
-  if (r.starts > 1) box.appendChild(el('div', '오늘 ' + r.starts + '번 켜짐' + (r.upSeconds != null ? ' · 마지막으로 켜진 때 ' + ago(Math.floor(Date.now() / 1000) - r.upSeconds) : '') +
+  if (r.starts > 1) box.appendChild(el('div', '오늘 ' + r.starts + '번 켜짐' + (r.upSeconds != null ? ' · 마지막으로 켜진 때 ' + ago(d.last_seen - r.upSeconds) : '') +
     (r.starts >= 4 ? ' — 자꾸 다시 켜집니다. 전원 어댑터·플러그를 확인하고, 계속되면 A/S에 알려 주세요' : ''), r.starts >= 4 ? 'off' : 'muted'))
   if (r.note) box.appendChild(el('div', '알림: ' + r.note, 'off'))
   if (r.usb) box.appendChild(el('div', 'USB 설정 파일: ' + r.usb, 'muted'))
@@ -160,7 +160,7 @@ function card(d) {
     editing = false
     var body = { name: name.value.trim(), screen: +screen.value, zoom: +zoom.value, rotation: +rotation.value, brightness: +bright.value }
     if (server.value.trim() && server.value.trim() !== r.server) {
-      if (!confirm('서버 주소를 ' + server.value.trim() + ' 로 바꿀까요?\nTV가 새 주소에 붙지 못하면 바꾸지 않고 그대로 둡니다.')) return
+      if (!confirm('서버 주소를 ' + server.value.trim() + ' 로 바꿀까요?\nTV가 새 주소에 붙지 못하거나, 새 서버가 이 TV를 모르면(다른 POS기·백업 없이 새로 설치한 서버) 바꾸지 않고 그대로 둡니다.\n그때는 새 POS기에 백업을 복원하거나 USB 설정 파일을 쓰세요.')) return
       body.server = server.value.trim()
     }
     call('POST', devicePath(d.id, 'config'), body).then(function () { say(d.name + ': 설정을 보냈습니다. 15초 안팎 뒤 TV에 반영됩니다.'); load() })

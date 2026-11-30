@@ -90,7 +90,7 @@ public class MainActivity extends Activity {
         File tmp = new File(getFilesDir(), "last.tmp.mht");
         // 임시 파일에 쓴 뒤 바꿔 넣어, 저장 도중 꺼져도 이전 화면이 깨지지 않게 한다
         lastArchive = System.currentTimeMillis();
-        prefs.edit().putLong("lastArchive", lastArchive).apply(); // 앱이 다시 떠도 10분 제한을 지킨다(B-38)
+        prefs.edit().putLong("lastArchive", lastArchive).commit(); // 앱이 다시 떠도 10분 제한을 지킨다(B-38)
         web.saveWebArchive(tmp.getPath(), false, path -> {
             if (path != null && tmp.renameTo(archive)) Log.i(TAG, "마지막 화면 저장: " + archive);
         });
@@ -127,13 +127,25 @@ public class MainActivity extends Activity {
         enforceAdb();
     }
 
-    /** 앱이 새로 켜진 횟수를 센다(B-37). 날짜는 TV 시계 기준, 켜진 뒤 지난 시간은 시계와 상관없이 잰다. */
+    /** 앱이 새로 켜진 횟수를 센다(B-37). 날짜는 TV 시계 기준, 켜진 뒤 지난 시간은 시계와 상관없이 잰다.
+     *  사람이 시킨 재시작(관리 화면·USB restart=yes)은 고장이 아니므로 세지 않는다. */
     private void countStart() {
-        String today = new java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(new java.util.Date());
-        int starts = today.equals(prefs.getString("startsDay", "")) ? prefs.getInt("starts", 0) + 1 : 1;
-        prefs.edit().putString("startsDay", today).putInt("starts", starts)
+        String today = today();
+        boolean planned = prefs.getBoolean("plannedRestart", false);
+        int before = today.equals(prefs.getString("startsDay", "")) ? prefs.getInt("starts", 0) : 0;
+        int starts = planned ? before : before + 1;
+        prefs.edit().putString("startsDay", today).putInt("starts", starts).putBoolean("plannedRestart", false)
                 .putLong("startedAt", System.currentTimeMillis()).apply();
         startedElapsed = android.os.SystemClock.elapsedRealtime();
+    }
+
+    private static String today() {
+        return new java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(new java.util.Date());
+    }
+
+    /** 오늘 켜진 횟수. 날짜가 바뀌었으면 0(어제 횟수가 다음 재시작까지 남아 경보가 계속 뜨지 않게). */
+    private int startsToday() {
+        return today().equals(prefs.getString("startsDay", "")) ? prefs.getInt("starts", 0) : 0;
     }
 
     private long startedElapsed = android.os.SystemClock.elapsedRealtime();
@@ -454,10 +466,14 @@ public class MainActivity extends Activity {
                 String mine = mine0;
                 List<String> found = found0;
                 if (found.size() != 1 || found.get(0).equals(server) || !server.equals(server())) return;
-                if (knows != Boolean.TRUE) {
+                if (knows == null) {
+                    Log.w(TAG, "같은 매장 번호의 서버를 찾았지만 확인하지 못했습니다. 다음에 다시 봅니다: " + found.get(0));
+                    return;
+                }
+                if (!knows) {
                     Log.w(TAG, "같은 매장 번호의 서버를 찾았지만 이 TV를 모릅니다. 옮기지 않습니다: " + found.get(0));
                     prefs.edit().putString("note", "같은 매장 번호의 다른 서버(" + found.get(0) + ")가 이 TV를 몰라 옮기지 않았습니다. "
-                            + "POS기를 새로 설치했다면 설정 화면에서 서버 주소를 넣어 주세요").apply();
+                            + "백업 없이 POS기를 새로 설치했거나 서버가 옛 버전이면 TV 설정 화면이나 USB 설정 파일로 주소를 넣어 주세요").apply();
                     return;
                 }
                 if (save(prefs, found.get(0), String.valueOf(prefs.getInt("screen", 1)),
@@ -515,7 +531,7 @@ public class MainActivity extends Activity {
             js = "(function(){var d=document.getElementById('mbDown');if(d)d.parentNode.removeChild(d);"
                     + "var s=document.getElementById('mbDownCss');if(s)s.parentNode.removeChild(s)})()";
         } else {
-            String text = "서버 연결 끊김 " + (ms / 60000) + "분째";
+            String text = "POS기(서버) 연결 끊김 " + (ms / 60000) + "분째";
             js = "(function(){if(!document.body)return;var d=document.getElementById('mbDown');if(!d){d=document.createElement('div');d.id='mbDown';"
                     + "d.style.cssText='position:fixed;right:1.2vmin;bottom:1.2vmin;z-index:2147483647;background:rgba(160,0,0,.85);color:#fff;"
                     + "font:bold 2.4vmin sans-serif;padding:.4em .9em;border-radius:.4em';document.body.appendChild(d)}"
@@ -604,7 +620,7 @@ public class MainActivity extends Activity {
                     .put("rev", prefs.getInt("appliedRev", 0))
                     .put("usb", prefs.getString("usbResult", "")).put("note", prefs.getString("note", ""))
                     .put("width", root.getWidth()).put("height", root.getHeight())
-                    .put("starts", prefs.getInt("starts", 0)).put("startedAt", prefs.getLong("startedAt", 0))
+                    .put("starts", startsToday()).put("startedAt", prefs.getLong("startedAt", 0))
                     .put("upSeconds", (android.os.SystemClock.elapsedRealtime() - startedElapsed) / 1000);
         } catch (Exception ignored) {
             // put 은 숫자가 NaN 일 때만 실패한다
@@ -654,9 +670,13 @@ public class MainActivity extends Activity {
                 Boolean knows = alive && token != null ? Remote.knows(next, token) : Boolean.valueOf(alive);
                 boolean ok = alive && knows == Boolean.TRUE;
                 main.post(() -> {
+                    if (alive && knows == null) {
+                        prefs.edit().putString("note", "새 서버 주소 " + next + " 에 이 TV를 아는지 묻지 못해 그대로 둡니다. 잠시 뒤 다시 바꿔 보세요").apply();
+                        return;
+                    }
                     if (alive && !ok) {
-                        prefs.edit().putString("note", "새 서버 주소 " + next + " 가 이 TV를 몰라 그대로 둡니다. "
-                                + "서버를 새로 설치했다면 TV 설정 화면이나 USB 설정 파일로 주소를 넣어 주세요").apply();
+                        prefs.edit().putString("note", "새 서버 주소 " + next + " 가 이 TV를 몰라 그대로 둡니다. 다른 POS기나 백업 없이 새로 설치한 서버로는 "
+                                + "옮기지 않습니다. 새 POS기에 백업을 복원하거나 TV 설정 화면·USB 설정 파일로 주소를 넣어 주세요").apply();
                         return;
                     }
                     if (ok && save(prefs, next, String.valueOf(prefs.getInt("screen", 1)),
@@ -700,6 +720,7 @@ public class MainActivity extends Activity {
     /** 메뉴판 앱 다시 켜기(별도 프로세스의 RestartActivity 가 이 프로세스를 끝내고 다시 띄운다). */
     private void restartApp() {
         Log.i(TAG, "원격 요청으로 앱을 다시 켭니다");
+        prefs.edit().putBoolean("plannedRestart", true).commit(); // 켜진 횟수 경보(B-37)에 세지 않는다
         startActivity(new Intent(this, RestartActivity.class)
                 .putExtra(RestartActivity.EXTRA_PID, Process.myPid())
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
@@ -757,7 +778,11 @@ public class MainActivity extends Activity {
             try {
                 m = UsbConfig.read(file);
                 MessageDigest md = MessageDigest.getInstance("SHA-256");
-                md.update(m.toString().getBytes("UTF-8"));
+                // 설정 값만으로 해시한다(줄 번호·틀린 줄 표시는 빼고): 주석·빈 줄만 고쳐도, 앱을 업데이트해도 같은 파일을 다시 적용하지 않게
+                Map<String, String> values = new java.util.LinkedHashMap<>();
+                for (Map.Entry<String, String> en : m.entrySet())
+                    if (!en.getKey().startsWith("#")) values.put(en.getKey(), en.getValue());
+                md.update(values.toString().getBytes("UTF-8"));
                 hash = android.util.Base64.encodeToString(md.digest(), android.util.Base64.NO_WRAP);
             } catch (Exception e) {
                 String why = UsbConfig.canRead(this) ? e.getMessage()
