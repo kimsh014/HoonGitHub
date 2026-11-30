@@ -30,6 +30,8 @@ import java.util.List;
 public class SettingsActivity extends Activity {
     private SharedPreferences prefs;
     private EditText server, screen, zoom, rotation, brightness;
+    /** 메뉴판이 찾은 새 POS기 주소(B-48). 있으면 서버 주소 칸에 미리 넣고 저장 버튼에서 시작한다. */
+    static final String EXTRA_SUGGEST = "suggestServer", EXTRA_SUGGEST_NAME = "suggestName";
     private TextView status;
     private Button overlay, unknown;
 
@@ -59,6 +61,15 @@ public class SettingsActivity extends Activity {
         brightness = field(l, "밝기 (10~100, -1 = 기본)", String.valueOf(prefs.getInt("brightness", -1)),
                 InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED);
 
+        String suggest = getIntent().getStringExtra(EXTRA_SUGGEST);
+        if (suggest != null && suggest.matches("[0-9.]+:[0-9]+")) {
+            String name = getIntent().getStringExtra(EXTRA_SUGGEST_NAME);
+            text(l, "새로 설치한 POS기" + (name == null || name.isEmpty() ? "" : " '" + name + "'") + "(" + suggest + ")를 찾았습니다. "
+                    + "우리 매장 POS기가 맞을 때만 [저장하고 메뉴판 보기]를 누르세요. 모르면 바꾸지 말고 뒤로 가서 A/S에 알려 주세요.", 18);
+            server.setText(suggest);
+        } else {
+            suggest = null;
+        }
         Button save = button(l, "저장하고 메뉴판 보기", v -> {
             String err = MainActivity.save(prefs, server.getText().toString(),
                     screen.getText().toString(), zoom.getText().toString());
@@ -85,7 +96,12 @@ public class SettingsActivity extends Activity {
         scroll.addView(l);
         setContentView(scroll);
         // 리모컨으로 바로 움직일 수 있게: 주소가 있으면 저장 버튼, 없으면 주소 칸에서 시작
-        (prefs.getString("server", null) == null ? server : save).requestFocus();
+        String prev = prefs.getString("prevServer", null);
+        if (prev != null && !prev.equals(prefs.getString("server", null))) {
+            button(l, "이전 POS기(" + prev + ")로 되돌리기", v -> server.setText(prev)); // 잘못 바꿨을 때(B-51). 저장은 위 단추로
+        }
+        // 제안이 있으면 주소 칸에서 시작해 사람이 주소를 보고 고르게 한다
+        (prefs.getString("server", null) == null || suggest != null ? server : save).requestFocus();
     }
 
     @Override

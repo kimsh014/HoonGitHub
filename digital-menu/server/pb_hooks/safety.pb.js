@@ -87,6 +87,7 @@ routerAdd("POST", "/api/menuboard/local-reset", (e) => {
   }
   user.setPassword(password) // 토큰 키도 바뀌어 예전 로그인은 모두 끊긴다
   e.app.save(user)
+  try { lib.clearSessions(e.app, user.id) } catch (err) {} // 비밀번호가 바뀌면 모든 로그인이 끊기므로 기기 목록도 비운다
   try { lib.notePasswordReset(e.app, user.id) } catch (err) { e.app.logger().error("비밀번호 바뀜 기록 실패", "error", String(err)) }
   e.app.logger().warn("POS기에서 비밀번호를 다시 정함", "email", user.email())
   return e.json(200, { email: user.email() })
@@ -114,3 +115,36 @@ routerUse(new Middleware((e) => {
   }
   return e.next()
 }, -1000, "menuboard_private_only"))
+
+// 로그인한 기기 기록(M-11): 매장 계정으로 들어온 요청마다(같은 기기는 5분에 한 번) 마지막 사용 시각을 적는다.
+// 로그인 토큰을 읽은 뒤에 돌아야 e.auth가 있다(기본 우선순위).
+routerUse(new Middleware((e) => {
+  try {
+    if (e.auth && e.auth.collection().name === "users") {
+      const lib = require(`${__hooks}/safety_lib.js`)
+      lib.touchSession(e.app, e.auth.id, e.request.header.get("User-Agent"), e.realIP())
+    }
+  } catch (err) {
+    e.app.logger().warn("로그인 기기 기록 실패", "error", String(err))
+  }
+  return e.next()
+}, 0, "menuboard_sessions"))
+
+// 로그인한 기기 목록(M-11). [{ device: "안드로이드 · 크롬", ip, lastUsed: ms, current: 지금 이 기기인지 }]
+routerAdd("GET", "/api/menuboard/sessions", (e) => {
+  const lib = require(`${__hooks}/safety_lib.js`)
+  return e.json(200, lib.sessionsFor(e.app, e.auth.id, e.request.header.get("User-Agent"), e.realIP()))
+}, $apis.requireAuth("users"))
+
+// 다른 기기 모두 로그아웃(M-11): 계정의 토큰 키를 새로 만들어 지금까지 나간 로그인을 모두 끊고, 이 기기에는 새 토큰을 준다.
+// 그만둔 직원 폰이 30일 로그인으로 계속 붙어 있는 것을 끊는다. 비밀번호도 알고 있다면 비밀번호를 바꿔야 한다.
+routerAdd("POST", "/api/menuboard/sessions/logout-others", (e) => {
+  const lib = require(`${__hooks}/safety_lib.js`)
+  const user = e.app.findRecordById("users", e.auth.id)
+  user.refreshTokenKey()
+  e.app.save(user)
+  lib.clearSessions(e.app, user.id)
+  lib.touchSession(e.app, user.id, e.request.header.get("User-Agent"), e.realIP())
+  e.app.logger().warn("다른 기기 모두 로그아웃", "email", user.email())
+  return e.json(200, { token: user.newAuthToken() })
+}, $apis.requireAuth("users"))

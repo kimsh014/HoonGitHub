@@ -83,6 +83,7 @@ img{height:3rem;vertical-align:middle}
   <section><h2>메뉴</h2><div id="items"></div></section>
   <section><h2>화면 구성</h2><div id="screens"></div></section>
   <section><h2>POS·키오스크 연동</h2><div id="pos"></div></section>
+  <section><h2>로그인한 기기</h2><div id="sessions"></div></section>
   <p id="lastReset" class="note" hidden></p>
   <button id="logout">로그아웃</button>
 </div>
@@ -372,6 +373,26 @@ function drawNotice() {
     ])
     $('notice').hidden = false
   }, function () {})
+}
+
+// ── 로그인한 기기 (M-11) ──
+// 로그인이 30일 유지되므로, 그만둔 직원 폰이 남아 있는지 보고 한 번에 끊을 수 있게 한다.
+function drawSessions() {
+  api.sessions().then(function (list) {
+    var rows = list.map(function (s) {
+      var d = new Date(s.lastUsed)
+      var when = (d.getMonth() + 1) + '월 ' + d.getDate() + '일 ' + d.getHours() + '시 ' + d.getMinutes() + '분'
+      return el('li', { textContent: s.device + ' (' + s.ip + ') · 마지막 사용 ' + when + (s.current ? ' · 지금 이 기기' : '') })
+    })
+    fill($('sessions'), [
+      el('p', { className: 'note', textContent: '이 계정으로 로그인한 기기입니다. 모르는 기기가 있거나 직원이 그만뒀으면 다른 기기를 모두 로그아웃하세요. 비밀번호도 알던 사람이면 POS기에서 비밀번호를 바꾸고, 아래 POS·키오스크 연동 키도 새로 만드세요. 기록은 브라우저와 주소 기준이라 같은 폰이 두 줄로 보일 수 있습니다.' }),
+      el('ul', {}, rows.length ? rows : [el('li', { textContent: '기록이 아직 없습니다.' })]),
+      button('다른 기기 모두 로그아웃', function () {
+        if (!confirm('이 기기만 남기고 이 계정으로 로그인한 다른 폰·PC를 모두 로그아웃할까요?\n매장 POS기의 수정 화면도 끊깁니다. 직원이 쓰는 중이면 다시 로그인해야 하니 영업 중이면 마감 뒤에 누르세요.\n(번호 키패드·키오스크·TV는 끊기지 않습니다.)')) return
+        api.logoutOthers().then(function () { say('다른 기기를 모두 로그아웃했습니다.'); drawSessions() }, function (err) { failed(err, '다른 기기 로그아웃') })
+      }),
+    ])
+  }, function (err) { fill($('sessions'), [el('p', { className: 'note', textContent: '로그인한 기기 목록을 읽지 못했습니다. 다시 열어 보세요.' })]) })
 }
 
 // ── 이 서버의 매장 이름 (M-41) ──
@@ -800,6 +821,7 @@ function start(session) {
   if (me) {
     load().then(drawTvDown).catch(function (err) { failed(err, '읽기') })
     drawNotice()
+    drawSessions()
   } else drawServerName()
 }
 

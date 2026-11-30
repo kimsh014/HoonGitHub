@@ -283,7 +283,14 @@ async function main(browser) {
   await page.click('#login')
   await page.waitForSelector('#items .row')
   await page.locator('#notice').getByRole('button', { name: '괜찮습니다' }).click()
-  console.log('  화면 상한 넘는 메뉴 안내, 화면 구성 확인·되돌리기, 끊긴 TV 안내, 비밀번호 바뀜 알림, 이 서버 이름')
+  // ── 로그인한 기기와 다른 기기 모두 로그아웃 (M-11) ──
+  await page.locator('#sessions li', { hasText: '지금 이 기기' }).waitFor({ timeout: 10000 })
+  await page.locator('#sessions').getByRole('button', { name: '다른 기기 모두 로그아웃' }).click()
+  await msg('다른 기기를 모두 로그아웃했습니다.')
+  token = null // 이 검사가 따로 쓰던 로그인도 끊겼다
+  await page.reload()
+  await page.waitForSelector('#items .row') // 이 기기는 새 로그인으로 그대로
+  console.log('  화면 상한 넘는 메뉴 안내, 화면 구성 확인·되돌리기, 끊긴 TV 안내, 비밀번호 바뀜 알림, 이 서버 이름, 다른 기기 모두 로그아웃')
 
   // ── 폰 크기: 옆으로 넘치지 않음 ──
   await page.setViewportSize({ width: 390, height: 844 })

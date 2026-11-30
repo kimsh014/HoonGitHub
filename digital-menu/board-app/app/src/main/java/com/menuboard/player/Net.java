@@ -130,6 +130,17 @@ final class Net {
         }
     }
 
+    /** 서버 정보(이름, 등록된 TV 수). 못 읽으면 null. 옛 서버면 devices 가 없어 -1. */
+    static org.json.JSONObject serverInfo(String server, int timeoutMs) {
+        String body = get("http://" + server + "/api/menuboard/server-info", timeoutMs);
+        if (body == null) return null;
+        try {
+            return new org.json.JSONObject(body);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     /**
      * 이 기기와 같은 망(앞 24비트가 같은 주소 254개)에서 8090 포트로 메뉴판 서버를 찾는다.
      * /api/menuboard/store 가 매장 번호를 돌려주면 메뉴판 서버로 본다. 결과: 주소 → 매장 번호. 몇 초 걸린다.
