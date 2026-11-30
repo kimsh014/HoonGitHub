@@ -146,8 +146,10 @@ function priceInput(amount, placeholder) {
 }
 
 // ── 사진 줄이기 ──
-// 4K 폰 사진(5~20MB)을 그대로 올리면 POS 서버와 TV가 느려진다. 긴 변 1920px JPEG로 줄여 올린다.
-var MAX_SIDE = 1920, JPEG_QUALITY = 0.85, KEEP_BYTES = 1024 * 1024, LIMIT_BYTES = 25 * 1024 * 1024
+// 4K 폰 사진(5~20MB)을 그대로 올리면 POS 서버와 TV가 느려진다. JPEG로 줄여 올린다.
+// 화면 기준은 4K(3840×2160): 화면 전체에 깔리는 배경·홍보 이미지는 긴 변 3840px, 메뉴 사진은 화면 절반을 넘지 않아 1920px.
+var PHOTO_SIDE = 1920, FULL_SIDE = 3840, JPEG_QUALITY = 0.85, LIMIT_BYTES = 25 * 1024 * 1024
+function keepBytes(maxSide) { return maxSide > PHOTO_SIDE ? 3 * 1024 * 1024 : 1024 * 1024 }
 var CANNOT_OPEN = '이 사진을 열 수 없습니다. 아이폰 사진(HEIC)은 설정 > 카메라 > 포맷에서 \'높은 호환성\'으로 바꾸거나, JPEG·PNG 사진으로 올려 주세요.'
 
 function mb(bytes) { return (bytes / 1024 / 1024).toFixed(1) + 'MB' }
@@ -175,12 +177,13 @@ function decodeImage(file) {
 }
 
 // 고른 사진을 올릴 파일로 바꾼다. 이미 작은 JPEG면 그대로 둔다.
-function shrinkPhoto(file) {
+function shrinkPhoto(file, maxSide) {
+  maxSide = maxSide || PHOTO_SIDE
   return decodeImage(file).then(function (img) {
     var w = img.width, h = img.height
     if (!(w > 0 && h > 0)) { img.close(); throw new Error(CANNOT_OPEN) }
-    if (file.type === 'image/jpeg' && Math.max(w, h) <= MAX_SIDE && file.size <= KEEP_BYTES) { img.close(); return file }
-    var scale = Math.min(1, MAX_SIDE / Math.max(w, h))
+    if (file.type === 'image/jpeg' && Math.max(w, h) <= maxSide && file.size <= keepBytes(maxSide)) { img.close(); return file }
+    var scale = Math.min(1, maxSide / Math.max(w, h))
     var canvas = document.createElement('canvas')
     canvas.width = Math.max(1, Math.round(w * scale))
     canvas.height = Math.max(1, Math.round(h * scale))
@@ -203,7 +206,7 @@ function shrinkPhoto(file) {
 
 // 사진 고르기 칸. 고르는 즉시 줄이고 작은 미리보기를 보여 준다.
 // get()은 { file: 올릴 파일 또는 undefined, clear: 지우기 체크 } 를 돌려주는 Promise
-function photoPicker(url, clearText) {
+function photoPicker(url, clearText, maxSide) {
   var file = input('', { type: 'file', accept: 'image/*' })
   var clear = el('input', { type: 'checkbox' })
   var thumb = el('img', { alt: '' })
@@ -217,7 +220,7 @@ function photoPicker(url, clearText) {
     note.textContent = ''
     if (!f) { thumb.hidden = !url; if (url) thumb.src = url; return }
     note.textContent = '사진 줄이는 중…'
-    var mine = pending = shrinkPhoto(f)
+    var mine = pending = shrinkPhoto(f, maxSide)
     mine.then(function (small) {
       if (pending !== mine) return
       if (thumbUrl) URL.revokeObjectURL(thumbUrl)
@@ -526,7 +529,7 @@ function drawSoldOut() {
 function drawStore() {
   var s = board.store
   var name = input(s.name), color = input(s.brandColor || '#000000', { type: 'color' })
-  var bg = photoPicker(s.backgroundUrl, '배경 지우기')
+  var bg = photoPicker(s.backgroundUrl, '배경 지우기', FULL_SIDE)
   var save = button('저장', function () {
     run(save, function () {
       return bg.get().then(function (p) {
@@ -638,7 +641,7 @@ function drawScreens() {
       return el('input', { type: 'checkbox', value: sec.id, checked: (s.sectionIds || []).indexOf(sec.id) >= 0 })
     })
     var line1 = input((s.lines || [])[0], { placeholder: '홍보 문구 1' }), line2 = input((s.lines || [])[1], { placeholder: '홍보 문구 2' })
-    var promoImage = photoPicker(s.imageUrl, '이미지 지우기')
+    var promoImage = photoPicker(s.imageUrl, '이미지 지우기', FULL_SIDE)
     var menuPart = el('span', {}, board.sections.map(function (sec, i) { return el('label', {}, [checks[i], sec.name]) }))
     var promoPart = el('span', { className: 'photo' }, [line1, line2, promoImage.node])
     function show() {

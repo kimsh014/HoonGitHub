@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
+import android.os.Build;
 
 import org.json.JSONObject;
 
@@ -43,7 +44,8 @@ final class Updater {
 
     static long installedCode(Context c) {
         try {
-            return c.getPackageManager().getPackageInfo(c.getPackageName(), 0).getLongVersionCode();
+            android.content.pm.PackageInfo pi = c.getPackageManager().getPackageInfo(c.getPackageName(), 0);
+            return Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
         } catch (PackageManager.NameNotFoundException e) {
             return 0;
         }
@@ -83,7 +85,7 @@ final class Updater {
     /** APK를 받아 sha256을 맞춰 본 뒤 설치를 시작한다. 실패하면 이유를, 설치를 시작했으면 null을 돌려준다. */
     static String downloadAndInstall(Context c, String server, Info info) {
         if (info.code <= installedCode(c)) return "이미 최신 버전입니다";
-        if (!c.getPackageManager().canRequestPackageInstalls())
+        if (!canInstall(c))
             return "설치 권한이 없습니다. '앱 설치 허용'을 먼저 켜 주세요";
         File apk = new File(c.getCacheDir(), "update.apk");
         try {
@@ -133,9 +135,23 @@ final class Updater {
                 s.fsync(out);
             }
             PendingIntent done = PendingIntent.getBroadcast(c, id, new Intent(c, InstallReceiver.class),
-                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
+                    PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0));
             s.commit(done.getIntentSender());
         }
+    }
+
+    /** 업데이트 설치가 허용됐는지. 안드로이드 8+ 는 앱별 '출처를 알 수 없는 앱' 허용을 본다.
+     *  그 아래는 시스템 전체 설정이 있지만, 꺼져 있어도 설치 확인 화면에서 막힐 뿐이라 시도는 한다. */
+    static boolean canInstall(Context c) {
+        return Build.VERSION.SDK_INT < 26 || c.getPackageManager().canRequestPackageInstalls();
+    }
+
+    /** 설정 화면에 '업데이트 설치 허용' 버튼을 띄울지. 안드로이드 7 이하는 시스템 전체 '알 수 없는 출처'를 본다. */
+    @SuppressWarnings("deprecation")
+    static boolean installAllowed(Context c) {
+        if (Build.VERSION.SDK_INT >= 26) return c.getPackageManager().canRequestPackageInstalls();
+        return android.provider.Settings.Secure.getInt(c.getContentResolver(),
+                android.provider.Settings.Secure.INSTALL_NON_MARKET_APPS, 0) == 1;
     }
 
     private static String hex(byte[] b) {

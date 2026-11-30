@@ -45,6 +45,16 @@ timeout /t 5 /nobreak >nul
 goto wait_device
 
 :connected
+rem 안드로이드 버전(SDK)에 맞는 줄만 실행한다. 버전마다 없는 명령을 돌려 오류 글이 섞이면 진짜 실패를 놓치기 쉽다(PR #20).
+set "SDKFILE=%TEMP%\menuboard-adb-sdk.txt"
+"%ADB%" shell getprop ro.build.version.sdk >"%SDKFILE%" 2>&1
+set "SDK="
+set /p SDK=<"%SDKFILE%"
+set "SDK=!SDK:~0,2!"
+echo !SDK!| findstr /r "^[0-9][0-9]*$" >nul || set "SDK=0"
+if !SDK! LSS 21 goto old_android
+echo 안드로이드 SDK !SDK!
+
 rem ── 3. 설치 ──
 echo.
 echo [1/6] 앱 설치
@@ -54,20 +64,54 @@ if errorlevel 1 goto install_failed
 rem 부팅 때 자동 실행(다른 앱 위에 표시)과 매장 서버에서 받은 업데이트 설치를 허용한다.
 rem 리모컨만 있는 TV는 이 설정 화면이 숨겨져 있는 경우가 많아 여기서 해 둔다.
 echo [2/6] 부팅 때 자동 실행 허용
-call :step "부팅 때 자동 실행(다른 앱 위에 표시)" fail shell appops set com.menuboard.player SYSTEM_ALERT_WINDOW allow
+if !SDK! GEQ 29 (
+  call :step "부팅 때 자동 실행(다른 앱 위에 표시)" fail shell appops set com.menuboard.player SYSTEM_ALERT_WINDOW allow
+) else (
+  echo        이 버전은 따로 허용할 것이 없습니다
+)
+rem 업데이트 설치: 8+ 는 앱별, 7 이하는 시스템 전체 '알 수 없는 출처'
 echo [3/6] 업데이트 설치 허용
-call :step "매장 서버에서 받은 업데이트 설치" warn shell appops set com.menuboard.player REQUEST_INSTALL_PACKAGES allow
-rem USB 메모리의 설정 파일(menuboard.txt) 읽기 허용. 안드로이드 10 이하 보드에는 이 권한이 없어 실패해도 된다.
+if !SDK! GEQ 26 (
+  call :step "매장 서버에서 받은 업데이트 설치" warn shell appops set com.menuboard.player REQUEST_INSTALL_PACKAGES allow
+) else (
+  call :step "매장 서버에서 받은 업데이트 설치(알 수 없는 출처)" warn shell settings put secure install_non_market_apps 1
+)
+rem USB 메모리의 설정 파일(menuboard.txt) 읽기: 11+ 는 모든 파일 접근, 6~10 은 저장공간 읽기, 5 는 설치 때 허용됨
 echo [4/6] USB 설정 파일 읽기 허용
-call :step "USB 설정 파일 읽기(안드로이드 11 이상만)" warn shell appops set com.menuboard.player MANAGE_EXTERNAL_STORAGE allow
+if !SDK! GEQ 30 (
+  call :step "USB 설정 파일 읽기(모든 파일 접근)" warn shell appops set com.menuboard.player MANAGE_EXTERNAL_STORAGE allow
+) else if !SDK! GEQ 23 (
+  call :step "USB 설정 파일 읽기(저장공간)" warn shell pm grant com.menuboard.player android.permission.READ_EXTERNAL_STORAGE
+) else (
+  echo        안드로이드 5는 설치할 때 허용됩니다
+)
 rem A/S 연결 잠금: 앱이 ADB를 평소 꺼 두고, 관리 화면(TV 관리)이나 USB 설정 파일로 연 시간에만 켠다.
 rem 주의: 이 줄 다음부터는 관리 화면에서 'A/S 연결 열기'를 해야 이 PC에서 adb로 붙을 수 있다.
 rem 앞에서 꼭 필요한 항목이 실패했으면 잠금과 켜기를 하지 않는다(B-46). 잠그면 다시 실행해도 adb가 붙지 않는다.
 if !FAILS! GTR 0 goto result_failed
 echo [5/6] A/S 연결 잠금 권한
 call :step "A/S 연결 잠금(ADB 평소 끄기)" fail shell pm grant com.menuboard.player android.permission.WRITE_SECURE_SETTINGS
-rem 홈 앱을 바꿀 수 있는 보드면 메뉴판을 홈 앱으로 둔다(구글 TV 등은 실패해도 괜찮다. 부팅 수신기로 뜬다).
-"%ADB%" shell cmd package set-home-activity com.menuboard.player/.MainActivity >nul 2>nul
+rem 안드로이드 5~6의 adb는 TV 쪽 실패를 PC에 알려 주지 않아서, 권한이 실제로 들어갔는지 앱 정보로 확인한다
+rem (6+ 는 'granted=true' 줄, 5 는 요청 목록과 허용 목록에 한 번씩, 모두 두 번 나와야 허용된 것)
+set "PKGFILE=%TEMP%\menuboard-pkg.txt"
+set "CNTFILE=%TEMP%\menuboard-pkg-count.txt"
+"%ADB%" shell dumpsys package com.menuboard.player >"%PKGFILE%" 2>&1
+set "WSS=0"
+if !SDK! GEQ 23 (
+  findstr /c:"WRITE_SECURE_SETTINGS: granted=true" "%PKGFILE%" >nul && set "WSS=1"
+) else (
+  find /c "WRITE_SECURE_SETTINGS" <"%PKGFILE%" >"%CNTFILE%"
+  set "CNT=0"
+  set /p CNT=<"%CNTFILE%"
+  if !CNT! GEQ 2 set "WSS=1"
+)
+if "!WSS!"=="0" (
+  echo   [실패] A/S 연결 잠금 권한이 TV에 들어가지 않았습니다. 이 TV는 ADB가 잠기지 않습니다. 출고하지 말고 담당자에게 알리세요.
+  set /a FAILS+=1
+  goto result_failed
+)
+rem 홈 앱 지정: 안드로이드 7+ 만 명령이 있다(구글 TV 등은 실패해도 괜찮다. 부팅 수신기로 뜬다).
+if !SDK! GEQ 24 "%ADB%" shell cmd package set-home-activity com.menuboard.player/.MainActivity >nul 2>nul
 echo [6/6] 메뉴판 켜기
 call :step "메뉴판 켜기" fail shell am start -n com.menuboard.player/.MainActivity
 
@@ -82,6 +126,7 @@ if !WARNS! GTR 0 (
 echo ============================================================
 echo 보드가 같은 망의 매장 서버를 스스로 찾습니다. 못 찾으면 설정 화면이 뜹니다.
 echo 설정 화면: 리모컨 확인 버튼 2초 누르기. 서버 주소, 화면 번호, 글자 크기 배율을 넣고 저장하세요.
+if !SDK! LSS 24 echo [손으로] 안드로이드 6 이하: 리모컨 홈 버튼을 누르고 메뉴판을 고른 뒤 '항상'을 누르세요. 안 하면 켤 때 원래 홈 화면이 먼저 뜹니다.
 echo 설치가 끝나면 이 TV의 adb는 잠깁니다. 다시 붙으려면 POS기 관리 화면 http://서버주소:8090/devices.html 에서 'A/S 연결 열기'.
 pause
 exit /b 0
@@ -147,6 +192,13 @@ echo [실패] 보드가 연결되지 않았습니다(상태: !STATE!).
 echo        USB 선(데이터용), 보드 전원, 보드 설정의 USB 디버깅을 확인하고 다시 실행하세요.
 echo        IOT-3288A(RK3288): 보드 설정에서 USB를 '컴퓨터에 연결'로 바꿔야 합니다. 또는 adb connect 보드주소:5555 뒤 다시 실행.
 echo        메뉴판이 이미 설치·실행된 보드면 adb가 잠겨 있습니다: POS기 devices.html 에서 'A/S 연결 열기' 뒤 다시 실행하세요.
+pause
+exit /b 1
+
+:old_android
+echo.
+echo [실패] TV의 안드로이드 버전을 읽지 못했거나 안드로이드 5 미만입니다(읽은 값: !SDK!). 아무것도 설치하지 않았습니다.
+echo        USB 선과 TV 화면의 'USB 디버깅 허용'을 확인하고 다시 실행하세요.
 pause
 exit /b 1
 

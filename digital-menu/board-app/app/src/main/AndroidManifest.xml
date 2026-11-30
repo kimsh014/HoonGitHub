@@ -12,8 +12,9 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- A/S 연결(ADB)을 평소 잠그고 필요할 때만 켜기. 일반 앱에는 안 주는 권한이라 설치 bat이 adb로 준다 -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
-    <!-- USB 메모리의 menuboard.txt 읽기. 설치 bat이 adb로 허용한다 -->
+    <!-- USB 메모리의 menuboard.txt 읽기. 설치 bat이 adb로 허용한다 (안드로이드 11+: 모든 파일 접근, 6~10: 저장공간 읽기, 5: 설치 때 허용) -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
 
     <!-- 안드로이드 TV(리모컨만 있는 기기)와 일반 안드로이드 보드 둘 다에 설치되게 한다 -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
@@ -72,6 +73,13 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- 안드로이드 5~7: 화면 엔진이 죽어 앱이 꺼지면 1분 안에 다시 띄운다 (Watchdog.java).
+             메뉴판 프로세스가 연달아 죽어 막혀도 감시는 돌 수 있게 따로 떨어진 프로세스에서 돈다 -->
+        <receiver
+            android:name=".Watchdog"
+            android:exported="false"
+            android:process=":watch" />
 
         <!-- 새 버전 설치 결과(확인 화면 띄우기·실패 기록)를 받는다 -->
         <receiver

@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -74,8 +75,9 @@ public class SettingsActivity extends Activity {
 
         overlay = button(l, "부팅 때 자동 실행 허용 (다른 앱 위에 표시)", v -> open(
                 new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))));
-        unknown = button(l, "업데이트 설치 허용 (출처를 알 수 없는 앱)", v -> open(
-                new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()))));
+        unknown = button(l, "업데이트 설치 허용 (출처를 알 수 없는 앱)", v -> open(Build.VERSION.SDK_INT >= 26
+                ? new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()))
+                : new Intent(Settings.ACTION_SECURITY_SETTINGS))); // 안드로이드 7 이하: 보안 > 알 수 없는 출처
         // 이 앱이 홈 앱이면 와이파이 설정 등으로 나갈 길이 여기뿐이다
         button(l, "안드로이드 설정 열기 (와이파이 등)", v -> open(new Intent(Settings.ACTION_SETTINGS)));
 
@@ -91,8 +93,9 @@ public class SettingsActivity extends Activity {
         super.onResume();
         resetIdle();
         // 권한 화면에서 돌아오면 이미 허용된 버튼은 숨긴다
-        overlay.setVisibility(Settings.canDrawOverlays(this) ? View.GONE : View.VISIBLE);
-        unknown.setVisibility(getPackageManager().canRequestPackageInstalls() ? View.GONE : View.VISIBLE);
+        // '다른 앱 위에 표시'는 안드로이드 10+ 에서만 부팅 자동 실행에 필요하다
+        overlay.setVisibility(Build.VERSION.SDK_INT < 29 || Settings.canDrawOverlays(this) ? View.GONE : View.VISIBLE);
+        unknown.setVisibility(Updater.installAllowed(this) ? View.GONE : View.VISIBLE);
         String up = prefs.getString("updateName", null);
         if (up != null && status.getText().length() == 0) status.setText("새 버전이 있습니다: " + up);
     }
@@ -107,7 +110,7 @@ public class SettingsActivity extends Activity {
                 } else {
                     server.setText(found.get(0));
                     status.setText(found.size() == 1 ? "서버를 찾았습니다: " + found.get(0) + "  → 저장을 누르세요"
-                            : "서버가 여러 대입니다: " + String.join(", ", found) + "  → 맞는 주소로 고친 뒤 저장하세요");
+                            : "서버가 여러 대입니다: " + android.text.TextUtils.join(", ", found) + "  → 맞는 주소로 고친 뒤 저장하세요");
                 }
             });
         }).start();

@@ -2,6 +2,7 @@
 // 사용: node check_screens.js                 검사만 (기본 모습 + themes/list.json의 테마 전부)
 //       node check_screens.js shots           검사하고 shots/ 폴더에 스크린샷도 저장 (shots/는 커밋하지 않는다)
 //       node check_screens.js shots cafe      테마 하나만 (기본 모습만은 default)
+//       node check_screens.js legacy          옛 브라우저 방식(&legacy=1: CSS 변수 바꾸기·격자 대신 줄·gap 대신 여백)으로 같은 검사
 // 필요: Playwright와 Chromium (npm i -g playwright 후 npx playwright install chromium)
 // api.js만 같은 함수 이름의 가짜로 바꿔 끼우고, index.html과 board.js는 실제 파일을 그대로 쓴다.
 const fs = require('fs')
@@ -9,11 +10,12 @@ const path = require('path')
 const { chromium } = require('playwright')
 
 const PUBLIC = path.join(__dirname, 'pb_public')
-const OUT = path.join(__dirname, 'shots')
+const OUT = path.join(__dirname, process.argv.includes('legacy') ? 'shots-legacy' : 'shots')
 const SAVE = process.argv.includes('shots')
+const LEGACY = process.argv.includes('legacy') // 안드로이드 5~10 셋톱박스의 옛 WebView 흉내
 // 테마: '' = 테마 없음(기본 모습). 테마마다 견본 매장 이름·브랜드 색을 list.json에서 가져와 그 테마답게 찍는다.
 const THEME_LIST = JSON.parse(fs.readFileSync(path.join(PUBLIC, 'themes', 'list.json'), 'utf8'))
-const ONLY = process.argv.slice(2).filter((a) => a !== 'shots')[0]
+const ONLY = process.argv.slice(2).filter((a) => a !== 'shots' && a !== 'legacy')[0]
 const THEMES = [{ id: '' }].concat(THEME_LIST).filter((t) => !ONLY || (t.id || 'default') === ONLY)
 if (!THEMES.length) { console.log('그런 테마가 없습니다: ' + ONLY); process.exit(1) }
 
@@ -93,9 +95,17 @@ async function open(page, board, screen, zoom, theme = '') {
     if (file.startsWith(PUBLIC) && fs.existsSync(file)) return route.fulfill({ path: file })
     return route.fulfill({ status: 404, body: '' })
   })
-  await page.goto(`http://board.test/?screen=${screen}&zoom=${zoom}${theme ? '&theme=' + theme : ''}`)
+  await page.goto(`http://board.test/?screen=${screen}&zoom=${zoom}${theme ? '&theme=' + theme : ''}${LEGACY ? '&legacy=1' : ''}`)
   await page.waitForFunction(() => document.getElementById('main').childElementCount > 0)
   if (theme) await page.waitForFunction((t) => document.documentElement.getAttribute('data-theme') === t, theme, { timeout: 5000 })
+  if (LEGACY) {
+    await page.waitForFunction(() => cssVars.loading() === 0 && document.getElementById('legacy-vars'), null, { timeout: 5000 })
+    // 원래 스타일은 끄고 legacy.js가 바꾼 것만 남긴다: CSS 변수를 모르는 브라우저는 var()가 든 줄을 버리기 때문
+    await page.evaluate(() => {
+      for (const sh of document.styleSheets) if (!sh.ownerNode.hasAttribute('data-legacy')) sh.disabled = true
+      refit()
+    })
+  }
   await page.evaluate(() => Promise.all([].map.call(document.images, (i) => i.complete || new Promise((r) => { i.onload = i.onerror = r }))))
   await page.unroute('**/*')
 }

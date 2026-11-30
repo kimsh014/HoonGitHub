@@ -8,7 +8,11 @@
    화면 종류: grid(사진 격자) · list(목록 + 큰 사진) · promo(홍보) · calls(번호 전용), callBand가 켜지면 아래에 번호 띠.
    크기: 1rem = 화면 긴 변의 1.5% × 글자 배율(--zoom, board.js가 넣음). 그래서 1920×1080, 3840×2160,
    세로 1080×1920에서 같은 비율로 보인다. 본문(#main) 안은 em으로 잡아, 메뉴가 많거나 배율이 커서
-   넘칠 때만 renderBoard가 --fit을 조금씩 줄여 잘리지 않게 맞춘다.
+   넘칠 때만 renderBoard(fit)가 #main의 글자 크기를 조금씩 줄여 잘리지 않게 맞춘다.
+
+   오래된 셋톱박스(안드로이드 5, WebView 크롬 37급)도 지원한다. CSS 변수·격자·flex gap이 없는 브라우저에서는
+   legacy.js가 변수를 실제 값으로 바꾸고 <html>에 no-grid·no-flexgap을 붙인다. 그래서 배치를 고칠 때는
+   아래 "옛 브라우저용" 규칙(여백·줄 배치)도 같이 맞춘다. 주소에 &legacy=1을 붙이면 요즘 브라우저에서 옛 방식으로 보인다.
 
    역할 나눔: 이 파일의 배치(레이아웃·크기·넘침·품절·4K·세로)는 개발팀, 색·글꼴·모양은 UI팀의 테마 파일
    (themes/<이름>.css)이 아래 "테마 값"만 바꿔서 정한다. 테마 만드는 법은 docs/themes/README.md. */
@@ -77,8 +81,7 @@ body::after{background:var(--glow);opacity:var(--glow-opacity)}
 #top[hidden]{display:none}
 
 /* 화면 본문: 번호 띠가 붙으면 그만큼 줄어든다 (flex:1; min-height:0) */
-#main{--fit:1;flex:1;min-height:0;display:flex;gap:.9em;padding:.9em var(--pad) 1em;
-  font-size:calc(1rem * var(--fit))}
+#main{flex:1;min-height:0;display:flex;gap:.9em;padding:.9em var(--pad) 1em;font-size:1rem} /* 넘치면 fit()이 font-size를 줄인다 */
 
 /* 구역 제목: 브랜드 색 띠 */
 .band-title{flex:none;align-self:flex-start;padding:.25em 1.2em .25em .9em;font-size:1.3em;
@@ -94,14 +97,14 @@ body::after{background:var(--glow);opacity:var(--glow-opacity)}
   border-radius:.3em;color:var(--muted);vertical-align:.2em}
 .price.hot small{border-color:var(--hot);color:var(--hot)}
 .price.ice small{border-color:var(--ice);color:var(--ice)}
-.sold{opacity:.4;filter:grayscale(1)}
+.sold{opacity:.4;-webkit-filter:grayscale(1);filter:grayscale(1)}
 .soldtag{display:inline-block;padding:.12em .55em;border-radius:.4em;font-size:.85em;background:var(--sold-bg);
   color:var(--sold-ink);border:.07em solid var(--sold-line);white-space:nowrap}
 
 /* ── 사진 격자형 ── 가로: 구역을 옆으로(너비는 칸 수만큼), 세로: 구역을 아래로(높이는 줄 수만큼) */
 .grid{flex:1;min-width:0;min-height:0;display:flex;gap:1.2em}
 .grid section{min-width:0;min-height:0;display:flex;flex-direction:column;gap:.6em}
-.cards{flex:1;min-height:0;display:grid;gap:.8em;
+.cards{flex:1;min-height:0;display:grid;grid-gap:.8em;gap:.8em;
   grid-template-columns:repeat(var(--cols),minmax(0,1fr));grid-template-rows:repeat(var(--rows),minmax(0,1fr))}
 .card{position:relative;min-height:0;display:flex;flex-direction:column;overflow:hidden;
   background:var(--panel);border-radius:var(--radius);border:var(--card-border);box-shadow:var(--card-shadow)}
@@ -149,7 +152,7 @@ body::after{background:var(--glow);opacity:var(--glow-opacity)}
   font-variant-numeric:tabular-nums;box-shadow:0 .03em .15em rgba(0,0,0,.45)}
 .calls .prev-box{display:flex;flex-direction:column;align-items:center;gap:.7em}
 .calls .prev{font-size:1.3em;color:var(--muted)}
-.calls .rest{display:grid;grid-template-columns:repeat(2,auto);gap:.6em}
+.calls .rest{display:grid;grid-template-columns:repeat(2,auto);grid-gap:.6em;gap:.6em}
 .calls .rest span{font-size:3.2em;padding:.1em .45em;border-radius:.3em;background:var(--panel);
   border:.03em solid var(--line);box-shadow:var(--card-shadow);font-variant-numeric:tabular-nums}
 .calls .rest .more{grid-column:1/-1;font-size:1.6em;background:none;border:0;box-shadow:none;color:var(--muted);text-align:center} /* 외 N개 (B-39) */
@@ -169,7 +172,8 @@ body::after{background:var(--glow);opacity:var(--glow-opacity)}
 
 /* 새 번호가 불리면 깜빡임 (이전에 그린 첫 번호와 다를 때만) */
 @keyframes flash{0%,100%{transform:scale(1);filter:none}20%,60%{transform:scale(1.08);filter:brightness(1.6)}40%,80%{transform:scale(1);filter:none}}
-.flash{animation:flash 2.4s ease-in-out}
+@-webkit-keyframes flash{0%,100%{-webkit-transform:scale(1);-webkit-filter:none}20%,60%{-webkit-transform:scale(1.08);-webkit-filter:brightness(1.6)}40%,80%{-webkit-transform:scale(1);-webkit-filter:none}}
+.flash{-webkit-animation:flash 2.4s ease-in-out;animation:flash 2.4s ease-in-out}
 
 .notice{margin:auto;font-size:2em;color:var(--muted);text-align:center}
 
@@ -184,29 +188,72 @@ body::after{background:var(--glow);opacity:var(--glow-opacity)}
   .calls .now{font-size:13em}
   .calls .rest span{font-size:3.6em}
 }
+
+/* ── 옛 브라우저용 (legacy.js가 <html>에 붙이는 표시) ── 이 아래에는 var()를 쓰지 않는다
+   no-grid: 격자 대신 renderBoard가 줄(.crow)로 나눠 그린다. 빈 칸(.pad)으로 마지막 줄의 칸 크기를 맞춘다. */
+.no-grid .cards{display:flex;flex-direction:column}
+.no-grid .crow{flex:1 1 0;min-height:0;display:flex}
+.no-grid .crow > *{flex:1 1 0;min-width:0}
+.no-grid .crow + .crow{margin-top:.8em}
+.no-grid .crow > * + *{margin-left:.8em}
+.no-grid .calls .rest{display:flex;flex-direction:column;align-items:stretch}
+.no-grid .rrow{display:flex}
+.no-grid .rrow + .rrow{margin-top:.6em}
+.no-grid .rrow > *{flex:1 1 0;text-align:center}
+.no-grid .rrow > * + *{margin-left:.1875em} /* 번호 글자(3.2em) 기준이라 .6em ÷ 3.2 */
+/* no-flexgap: flex의 gap 대신 바깥 여백. 위 gap 값과 같게 맞춘다.
+   주의: gap은 상자 글자 크기 기준이고 여백(em)은 그 칸 자신의 글자 크기 기준이다. 글자 크기가 다른 칸은 나눠서 맞춘다. */
+.no-flexgap #main > * + *{margin-left:.9em}
+.no-flexgap .grid > * + *{margin-left:1.2em}
+.no-flexgap .grid section > * + *{margin-top:.6em}
+.no-flexgap .card .txt > * + *{margin-top:.25em}
+.no-flexgap .card .txt > .soldtag{margin-top:.294em} /* .25 ÷ .85 */
+.no-flexgap .prices > * + *{margin-left:.667em} /* .price 글자(1.2em) 기준이라 .8 ÷ 1.2 */
+.no-flexgap .list > * + *{margin-top:.35em}
+.no-flexgap .list section + section{margin-top:.95em}
+.no-flexgap .row .name{margin-right:.615em} /* .8 ÷ 1.3 */
+.no-flexgap .photos > * + *{margin-top:.8em}
+.no-flexgap .promo > * + *{margin-top:.6em}
+.no-flexgap .calls > * + *{margin-left:2.5em}
+.no-flexgap .calls.empty > * + *{margin-left:0;margin-top:.556em} /* 1 ÷ 1.8 */
+.no-flexgap .calls .now-box > .now{margin-top:.0583em} /* .7 ÷ 12 */
+.no-flexgap .calls .now-box > .hint{margin-top:.538em} /* .7 ÷ 1.3 */
+.no-flexgap .calls .prev-box > * + *{margin-top:.7em}
+.no-flexgap #band > * + *{margin-left:1.1rem}
+@media (orientation:portrait){
+  .no-flexgap #main > * + *{margin-left:0;margin-top:.9em}
+  .no-flexgap .grid > * + *{margin-left:0;margin-top:1.2em}
+  .no-flexgap .photos > * + *{margin-top:0;margin-left:.8em}
+  .no-flexgap .calls > * + *{margin-left:0;margin-top:3em}
+  .no-flexgap .calls .now-box > .now{margin-top:.0538em} /* .7 ÷ 13 */
+  .no-grid .rrow > * + *{margin-left:.1667em} /* .6 ÷ 3.6 */
+}
 </style>
+<script src="legacy.js"></script>
 <script>
 // 테마: themes/<이름>.css를 기본 스타일 뒤에 붙인다. 이름은 주소의 &theme= (미리 보기·시험용)가 먼저,
 // 없으면 매장 데이터의 store.theme(계약 추가 제안, 아직 서버에 없음), 둘 다 없으면 테마 없이 기본 모습.
 // 파일이 없거나 못 읽으면 기본 모습으로 둔다. 테마가 늦게 뜨면 글자 크기 맞춤(fit)을 다시 한다.
-var URL_THEME = new URLSearchParams(location.search).get('theme') || ''
+var URL_THEME = (/[?&]theme=([^&#]*)/.exec(location.search) || [])[1] || ''
 function setTheme(name) {
   name = /^[a-z0-9-]{1,32}$/.test(name || '') ? name : ''
   var link = document.getElementById('theme')
   if ((link ? link.getAttribute('data-name') : '') === name) return
   if (link) link.parentNode.removeChild(link)
   document.documentElement.removeAttribute('data-theme')
-  if (!name) return refit()
+  if (!name) { cssVars.refresh(); return refit() }
   link = document.createElement('link')
   link.id = 'theme'
   link.rel = 'stylesheet'
   link.setAttribute('data-name', name)
-  link.onload = function () { document.documentElement.setAttribute('data-theme', name); refit() }
-  link.onerror = function () { if (link.parentNode) link.parentNode.removeChild(link); refit() }
+  link.onload = function () { document.documentElement.setAttribute('data-theme', name); cssVars.refresh(); refit() }
+  link.onerror = function () { if (link.parentNode) link.parentNode.removeChild(link); cssVars.refresh(); refit() }
   link.href = 'themes/' + name + '.css'
   document.head.appendChild(link)
 }
-function refit() { var m = document.getElementById('main'); if (m && window.fit && m.childElementCount) fit(m) }
+// 테마(글꼴·여백)가 늦게 뜨면 마지막 데이터로 다시 그린다. 본문 글자 맞춤과 번호 띠의 들어가는 개수를 새 모양으로 다시 잰다.
+var lastRender = null // [board, screenNo]
+function refit() { if (lastRender && window.renderBoard) renderBoard(lastRender[0], lastRender[1]) }
 setTheme(URL_THEME)
 </script>
 
@@ -311,8 +358,14 @@ function drawGrid(main, board, screen) {
     var cards = sec.appendChild(el('div', '', 'cards'))
     cards.style.setProperty('--cols', cols)
     cards.style.setProperty('--rows', rows)
-    g.items.forEach(function (m) {
-      var card = cards.appendChild(el('article', '', 'card' + (m.soldOut ? ' sold' : '')))
+    var line = null // 옛 브라우저(격자 없음): 지금 채우는 줄
+    g.items.forEach(function (m, i) {
+      var box = cards
+      if (!LEGACY.grid) {
+        if (i % cols === 0) line = cards.appendChild(el('div', '', 'crow'))
+        box = line
+      }
+      var card = box.appendChild(el('article', '', 'card' + (m.soldOut ? ' sold' : '')))
       card.appendChild(img(m.photoUrl))
       var b = badge(m)
       if (b) card.appendChild(b)
@@ -320,6 +373,10 @@ function drawGrid(main, board, screen) {
       txt.appendChild(el('div', m.name, 'name'))
       txt.appendChild(priceBox(m))
     })
+    if (!LEGACY.grid) { // 마지막 줄의 빈 칸, 그리고 줄 수를 맞추는 빈 줄 (격자와 같은 칸 크기)
+      while (line && line.children.length < cols) line.appendChild(el('div', '', 'pad'))
+      while (cards.children.length < rows) cards.appendChild(el('div', '', 'crow'))
+    }
   })
 }
 
@@ -385,10 +442,17 @@ function drawCalls(main, board, fresh) {
   var prevBox = box.appendChild(el('div', '', 'prev-box'))
   prevBox.appendChild(el('p', '먼저 부른 번호', 'prev'))
   var row = prevBox.appendChild(el('div', '', 'rest'))
-  rest.forEach(function (n) { row.appendChild(el('span', String(n))) })
+  var pair = row
+  rest.forEach(function (n, i) {
+    if (!LEGACY.grid && i % 2 === 0) pair = row.appendChild(el('div', '', 'rrow')) // 옛 브라우저: 두 개씩 줄로
+    pair.appendChild(el('span', String(n)))
+  })
   // 화면에 못 넣은 번호가 있으면 "외 N개"(B-39): 손님이 자기 번호가 빠진 줄 알게
   var hidden = calls.length - 1 - rest.length
-  if (hidden > 0) row.appendChild(el('span', '외 ' + hidden + '개', 'more'))
+  if (hidden > 0) {
+    if (!LEGACY.grid && rest.length % 2 === 0) pair = row.appendChild(el('div', '', 'rrow'))
+    pair.appendChild(el('span', '외 ' + hidden + '개', 'more'))
+  }
 }
 
 function drawBand(band, board, fresh) {
@@ -434,10 +498,10 @@ function overflowing(main) {
 // 넘치면 본문 글자를 조금씩 줄인다 (기본 크기에서는 대부분 줄이지 않는다)
 function fit(main) {
   var f = 1
-  main.style.setProperty('--fit', f)
+  main.style.fontSize = f + 'rem'
   while (f > MIN_FIT && overflowing(main)) {
     f = Math.round((f - 0.05) * 100) / 100
-    main.style.setProperty('--fit', f)
+    main.style.fontSize = f + 'rem'
   }
   // 그래도 넘치고 목록형이면 큰 사진을 빼고 목록만 다시 맞춘다 (메뉴 글이 사진보다 먼저)
   var photos = main.querySelector('.photos')
@@ -446,6 +510,7 @@ function fit(main) {
 
 // board: 계약 1의 데이터, screenNo: 이 TV가 띄울 화면 번호. 불릴 때마다 처음부터 다시 그린다.
 function renderBoard(board, screenNo) {
+  lastRender = [board, screenNo]
   var screen = board.screens.filter(function (s) { return s.no === screenNo })[0]
   var main = document.getElementById('main')
   var band = document.getElementById('band')
@@ -454,8 +519,8 @@ function renderBoard(board, screenNo) {
 
   // 브랜드 색은 #rrggbb(또는 #rgb)만 받는다. 다른 값(url() 등)이 오면 기본 빨강 (테마의 --glow·띠에도 들어가므로)
   var brand = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(board.store.brandColor || '') ? board.store.brandColor : '#c8102e'
-  document.documentElement.style.setProperty('--brand', brand)
-  document.documentElement.style.setProperty('--on-brand', onColor(brand))
+  cssVars.set('--brand', brand) // 옛 브라우저(CSS 변수 없음)에서는 legacy.js가 값을 바꿔 넣는다
+  cssVars.set('--on-brand', onColor(brand))
   setTheme(URL_THEME || board.store.theme) // store.theme은 계약 추가 제안. 아직 없으면 주소의 theme 또는 기본
   if (board.store.backgroundUrl) {
     if (bg.getAttribute('src') !== board.store.backgroundUrl) bg.src = board.store.backgroundUrl
