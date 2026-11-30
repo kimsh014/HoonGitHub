@@ -14,6 +14,20 @@ UI팀은 코드를 고치지 않고 **테마 파일 하나**(`server/pb_public/t
 
 화면마다 스크린샷은 [screens/](screens/)에 있습니다(가로 1920×1080, 세로 1080×1920, 4K 3840×2160, 글자 배율 150%).
 
+### 테마가 돌아갈 보드와 화면 (2026-11-30 기준, 루트 `CLAUDE.md` "장비·화면 기준")
+
+| 보드 | 안드로이드 | 화면 | 테마에 미치는 것 |
+|---|---|---|---|
+| CTF3568 (RK3568, 4GB) · 1차 주력 | 11 | 4K까지 (4K 실제 렌더링은 제조사 확인 대기) | 요즘 WebView. 테마 그대로 |
+| IOT-3288A (RK3288, 2GB) | 5.1.1 | 1080p 권장, LVDS 패널은 4K 안 됨 | 옛 WebView(크롬 37급). `legacy.js`가 `:root` 변수를 실제 값으로 바꿔 그림 |
+
+- **기준 화면은 4K(3840×2160)**입니다. 디자인은 4K에서 먼저 보고, 1080p·세로·배율 150%로 확인합니다.
+- **옛 WebView에서도 보이게**: 테마 값은 지금처럼 `:root`에만 적습니다(요소마다 변수를 정의하면 옛 WebView에서 안 바뀜).
+  값에는 `aspect-ratio`, `clamp()`, `min()`/`max()`, `color-mix()`, `backdrop-filter` 같은 최신 기능을 쓰지 않습니다(검사가 허용 함수 밖은 막음).
+  주소에 `&legacy=1`을 붙이면 요즘 브라우저에서 옛 방식으로 그려 볼 수 있습니다.
+- **그림 파일(바탕 무늬 등)**: 긴 변 3840px 이하, 한 장 300KB 이하, 테마당 1~2장. IOT-3288A는 메모리가 2GB라 장수와 용량을 작게 둡니다.
+  반복 무늬는 큰 그림 한 장보다 작은 조각을 되풀이(`url(dots.png) 0 0/2rem 2rem`)하는 편이 가볍습니다.
+
 ## 1. 테마가 하는 일과 못 하는 일
 
 ```
@@ -96,13 +110,16 @@ UI팀은 코드를 고치지 않고 **테마 파일 하나**(`server/pb_public/t
    ```
    node check_themes.js                 테마 파일 규칙·글자 대비 (몇 초)
    node check_screens.js shots chicken  3가지 크기 × 배율 2 × 화면 6개, 잘린 글 검사와 스크린샷 (server/shots/chicken/)
+   node check_screens.js legacy shots chicken  같은 검사를 옛 WebView 방식(&legacy=1)으로 (server/shots-legacy/chicken/)
    ```
-   둘 다 `모두 통과`가 나와야 합니다. `check_screens.js`는 Playwright가 필요합니다(`npm i -g playwright` 후 `npx playwright install chromium`).
+   셋 다 `모두 통과`가 나와야 합니다. `check_screens.js`는 Playwright가 필요합니다(`npm i -g playwright` 후 `npx playwright install chromium`).
 6. 스크린샷 몇 장을 `docs/themes/screens/`에 jpg로 넣고, PR을 올립니다. PR 설명에 3번 확인 목록을 붙입니다.
 
 ## 5. 확인 목록 (PR마다)
 
-- [ ] `check_themes.js`, `check_screens.js` 모두 통과
+- [ ] `check_themes.js`, `check_screens.js`, `check_screens.js legacy` 모두 통과
+- [ ] 4K 기준으로 먼저 봤고, `&legacy=1`(IOT-3288A 옛 WebView 방식)에서도 같은 색으로 보인다
+- [ ] 그림 파일은 긴 변 3840px·300KB 이하, 테마당 1~2장
 - [ ] 번호 띠의 **가장 최근 번호**가 3m 밖에서도 한눈에 보인다 (번호 호출이 1차의 핵심 기능)
 - [ ] 번호 전용 화면: 번호가 있을 때와 없을 때(매장 이름 + 안내) 둘 다 봤다
 - [ ] 품절 메뉴가 흐리게 보이고 "품절" 표가 읽힌다
