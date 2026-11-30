@@ -14,7 +14,8 @@ using System.Collections.Generic;
 
 namespace MenuBoardKeypad
 {
-    public enum PadKey { D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, Enter, Dot, Plus, Minus, Star, Slash, Back }
+    // MainEnter: 일반 키보드의 큰 Enter. 치던 번호가 있을 때만 번호 창이 가져간다(M-39). 처리는 Enter와 같다.
+    public enum PadKey { D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, Enter, Dot, Plus, Minus, Star, Slash, Back, MainEnter }
 
     public enum CallAction { Call, Recall, Cancel }
 
@@ -61,6 +62,11 @@ namespace MenuBoardKeypad
         // 치던 것이 있는지(Backspace를 판매 프로그램 대신 가져갈지 정할 때 쓴다)
         public bool HasInput { get { return buffer.Length > 0 || mode != CallAction.Call; } }
         public CallAction Mode { get { return mode; } }
+        // Enter 한 번 더를 기다리는 중인지(M-40: 입력칸을 주황 "47 ?", 빼기는 빨간 "−47 ?"로)
+        public bool Confirming { get { return hasConfirm; } }
+        public CallAction ConfirmAction { get { return confirmAction; } }
+        // 입력이 멈춰 비울 때 버린 번호(없으면 0). Tick이 true를 돌려준 뒤 읽는다(M-39: "47번을 보내지 않았습니다").
+        public int DroppedNumber { get; private set; }
         public IList<int> OnScreen { get { return onScreen.AsReadOnly(); } }
 
         // 서버에서 받은 TV 번호 목록(최근 것부터)
@@ -86,6 +92,7 @@ namespace MenuBoardKeypad
         // 화면에 보일 입력 줄. 예: "123", "다시 (12번)", "취소 7"
         public string InputText()
         {
+            if (hasConfirm) return (confirmAction == CallAction.Cancel ? "−" : "") + confirmNumber + " ?";
             string label = mode == CallAction.Recall ? "다시 " : mode == CallAction.Cancel ? "취소 " : "";
             if (buffer.Length > 0) return label + buffer;
             if (mode == CallAction.Call) return "";
@@ -95,8 +102,11 @@ namespace MenuBoardKeypad
         // 1초마다 부른다. 입력이 오래 멈췄으면 비우고 true.
         public bool Tick(DateTime now)
         {
+            if (hasConfirm && now > confirmUntil) hasConfirm = false; // 확인 기다리기가 끝나면 "47 ?" 표시도 끝
             if ((buffer.Length > 0 || mode != CallAction.Call) && now - lastKey > InputTimeout)
             {
+                int n;
+                DroppedNumber = buffer.Length > 0 && int.TryParse(buffer, out n) ? n : 0;
                 Reset();
                 return true;
             }

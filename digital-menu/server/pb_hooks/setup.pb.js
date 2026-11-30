@@ -1,8 +1,11 @@
 /// <reference path="../pb_data/types.d.ts" />
 // 개인 매장 첫 설치: 계정이 하나도 없을 때만 매장과 첫 계정을 만든다. api.js의 signUp이 부른다.
 // "아직 아무도 없을 때만"은 접근 규칙으로 표현할 수 없어서 이 경로만 서버 코드로 둔다.
+// POS기 앞(127.0.0.1)에서 연 화면만 받는다(R-14).
 // ponytail: 인터넷에 여는 서버(프랜차이즈)는 열기 전에 본사 계정을 먼저 만들어 이 경로를 닫아 둘 것.
 routerAdd("POST", "/api/menuboard/setup", (e) => {
+  // 첫 설치는 POS기 앞(127.0.0.1)에서만(R-14). 계정을 만들기 전의 새 서버를 같은 와이파이의 손님이 먼저 차지하지 못하게.
+  require(`${__hooks}/safety_lib.js`).requireLocal(e, "첫 설치는 POS기에서 주소창에 http://127.0.0.1:8090/admin.html 을 넣어 열어야 합니다.")
   const body = e.requestInfo().body
   if ($app.countRecords("users") > 0) {
     throw new ForbiddenError("이미 설치가 끝났습니다.")
@@ -42,4 +45,12 @@ routerAdd("GET", "/api/menuboard/store", (e) => {
       : "아직 매장이 없습니다. 수정 화면에서 첫 설치를 해 주세요.")
   }
   return e.json(200, { id: stores[0].id })
+})
+
+// 로그인·비밀번호 다시 정하기 화면 맨 위에 "이 서버: ○○점"을 띄운다(M-41). 매장이 여러 곳인 매장 POS기에서 다른 매장 서버에
+// 들어간 줄 모르고 고치는 일을 막는다. 로그인 없이 된다(매장 이름은 TV 화면에도 나오는 공개 정보).
+// { storeName: "우리카페" | null(아직 설치 전), stores: 가맹점이 아닌 매장 수 }
+routerAdd("GET", "/api/menuboard/server-info", (e) => {
+  const stores = e.app.findRecordsByFilter("stores", "kind != 'franchise'", "", 2, 0)
+  return e.json(200, { storeName: stores.length === 1 ? stores[0].getString("name") : null, stores: stores.length })
 })

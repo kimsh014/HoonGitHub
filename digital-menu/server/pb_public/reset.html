@@ -17,6 +17,7 @@ button{margin-top:1rem}
 .muted{color:#555;font-size:.9em}
 </style>
 
+<p id="server" style="font-weight:bold;background:#eef;padding:.5rem 1rem" hidden></p>
 <h1>비밀번호 다시 정하기</h1>
 <p class="muted">이 화면은 <b>POS기에서</b> 주소창에 <b>http://127.0.0.1:8090/reset.html</b> 을 넣어 열었을 때만 동작합니다.
   폰이나 다른 컴퓨터에서는 막혀 있습니다. 바꾸면 그 계정으로 로그인해 있던 다른 폰·PC는 모두 로그아웃됩니다.</p>
@@ -48,6 +49,13 @@ function call(method, body) {
     })
   })
 }
+
+// 이 서버의 매장 이름(M-41): 다른 매장 서버를 고치지 않게
+fetch('/api/menuboard/server-info').then(function (r) { return r.json() }).then(function (info) {
+  if (!info.storeName) return
+  $('server').textContent = '이 서버: ' + info.storeName
+  $('server').hidden = false
+}).catch(function () {})
 
 call('GET').then(function (data) {
   if (!data.accounts.length) return say('아직 계정이 없습니다. 메뉴 수정 화면에서 첫 설치를 해 주세요.')

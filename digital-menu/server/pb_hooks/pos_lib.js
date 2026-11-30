@@ -159,7 +159,8 @@ function callAt(row) {
 
 // 이 매장이 부른 번호들. 최근 것부터. at은 부른 시각(ms).
 function listCalls(app, store) {
-  return app.findRecordsByFilter("calls", "store = {:s}", "-created", 30, 0, { s: store.id })
+  // 순서는 서버 일련번호(seq). 시계가 과거로 돌아가도 방금 부른 번호가 맨 앞(B-13)
+  return app.findRecordsByFilter("calls", "store = {:s}", "-seq", 30, 0, { s: store.id })
     .map((r) => ({ number: r.getInt("number"), at: callAt(r) }))
 }
 
@@ -187,7 +188,9 @@ function applyCall(app, store, body) {
       result = rows.length ? "removed" : "absent"
       return
     }
-    if (action !== "cancel" && rows.length && (body.retry === true || (action === "call" && Date.now() - callAt(rows[0]) < SAME_CALL_SECONDS * 1000))) {
+    // 시계가 과거로 돌아가 '만든 시각'이 미래인 번호는 3초 안에 부른 것으로 보지 않는다(B-13)
+    const ago = rows.length ? Date.now() - callAt(rows[0]) : -1
+    if (rows.length && (body.retry === true || (action === "call" && ago >= 0 && ago < SAME_CALL_SECONDS * 1000))) {
       result = "ignored"
       return
     }

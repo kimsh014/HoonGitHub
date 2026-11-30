@@ -9,7 +9,81 @@
     try { return JSON.parse(localStorage.getItem(AUTH_KEY)) } catch (e) { return null }
   }
 
+  // ── 오류 문장 (M-24) ──
+  // 서버·브라우저의 영어 문장 대신 사장님이 다음에 할 일을 한국어로 알려 준다.
+  // 서버 훅이 이미 한국어로 보낸 문장(예: "이 구역에 메뉴 3개가 있습니다…")은 그대로 쓴다. 원래 문장은 err.serverMessage.
+  var FIELD_NAMES = {
+    name: '이름', prices: '가격', photo: '사진', section: '구역', sections: '구역', sort_order: '순서',
+    number: '번호', no: '화면 번호', type: '화면 종류', background: '배경 사진', promo_image: '홍보 사진',
+    promo_lines: '홍보 문구', brand_color: '브랜드 색', email: '이메일', password: '비밀번호',
+    passwordConfirm: '비밀번호 확인', store: '매장', badge: '표시', pos_code: 'POS 코드', item: '메뉴',
+  }
+  function hasHangul(text) { return /[가-힣]/.test(String(text || '')) }
+  function fieldProblem(f) {
+    var code = String((f && f.code) || '')
+    if (hasHangul(f && f.message)) return f.message
+    if (/required|blank/.test(code)) return '비어 있으면 안 됩니다'
+    if (/unique/.test(code)) return '이미 같은 값이 있습니다'
+    if (/size|too_large/.test(code)) return '파일이 너무 큽니다'
+    if (/mime|type/.test(code)) return '이 형식의 파일은 올릴 수 없습니다'
+    if (/too_long|max/.test(code)) return '너무 길거나 큽니다'
+    if (/too_short|min/.test(code)) return '너무 짧거나 작습니다'
+    return '값이 올바르지 않습니다'
+  }
+  function koreanError(status, data) {
+    data = data || {}
+    var fields = data.data && typeof data.data === 'object' ? Object.keys(data.data) : []
+    if (status === 400 && fields.length) {
+      return fields.map(function (k) { return (FIELD_NAMES[k] || k) + ': ' + fieldProblem(data.data[k]) }).join(', ')
+    }
+    if (hasHangul(data.message)) return data.message
+    if (status === 401) return '로그인이 끝났습니다. 다시 로그인해 주세요.'
+    if (status === 403) return '이 작업을 할 권한이 없습니다. 이 매장 계정으로 로그인했는지 확인해 주세요.'
+    if (status === 404) return '찾는 항목이 없습니다. 다른 기기에서 지웠을 수 있으니 화면을 새로 고쳐 주세요.'
+    if (status === 413) return '파일이 너무 큽니다. 더 작은 사진을 골라 주세요.'
+    if (status === 429) return '요청이 너무 많습니다. 1분 뒤에 다시 해 주세요.'
+    if (status >= 500) return '서버에서 오류가 났습니다. 잠시 뒤 다시 해 주세요. 계속되면 A/S에 연락해 주세요.'
+    if (status === 400) return '입력한 값이 올바르지 않습니다. 다시 확인해 주세요.'
+    return '요청이 실패했습니다(' + status + '). 다시 해 주세요.'
+  }
+  // 서버에 닿지 못함(서버 꺼짐·와이파이 끊김). err.network가 true이고 status는 0.
+  // 저장 중이었다면 서버가 받았는지 알 수 없다: 화면이 다시 읽어 확인한다(admin.html).
+  var NETWORK_MESSAGE = '서버에 연결하지 못했습니다. POS기와 메뉴판 서버가 켜져 있는지, 같은 와이파이인지 확인해 주세요.'
+
+  // ── 로그인 연장 (B-12) ──
+  // 로그인 토큰은 서버에서 30일 동안 유효하다(1795000800 마이그레이션). 화면을 쓰는 동안 1시간마다 새 토큰으로 바꿔
+  // 매일 쓰는 매장은 다시 로그인할 일이 없다. 연장이 401이면 로그인이 끝난 것, 연결 실패면 그대로 둔다(나중에 다시).
+  var REFRESH_EVERY_MS = 60 * 60 * 1000
+  var refreshing = null
+  var refreshTimer = null
+  function refreshLogin() {
+    var auth = loadAuth()
+    if (!auth || !auth.token) return Promise.resolve(null)
+    if (refreshing) return refreshing
+    refreshing = fetch(BASE + '/api/collections/users/auth-refresh', { method: 'POST', headers: { Authorization: auth.token } })
+      .then(function (res) {
+        if (res.status === 401 || res.status === 403 || res.status === 404) { localStorage.removeItem(AUTH_KEY); return null }
+        if (!res.ok) return auth
+        return res.json().then(function (data) {
+          var now = loadAuth()
+          if (!now || now.token !== auth.token) return now // 그사이 로그아웃하거나 다른 계정으로 로그인
+          now.token = data.token
+          now.refreshedAt = Date.now()
+          localStorage.setItem(AUTH_KEY, JSON.stringify(now))
+          return now
+        })
+      }, function () { return auth }) // 서버에 닿지 못함: 로그인은 그대로 둔다
+      .then(function (r) { refreshing = null; return r }, function () { refreshing = null; return auth })
+    return refreshing
+  }
+  // 수정 화면이 열려 있는 동안 1시간마다 연장한다(login·session을 부른 화면만. TV 화면은 부르지 않는다).
+  function keepLoginFresh() {
+    if (refreshTimer) return
+    refreshTimer = setInterval(function () { if (loadAuth()) refreshLogin() }, REFRESH_EVERY_MS)
+  }
+
   // body가 FormData면 파일과 함께 multipart로, 아니면 JSON으로 보낸다. guest면 로그인 정보를 싣지 않는다.
+  // 실패하면 Error(한국어 문장)를 던진다. err.status는 HTTP 상태(서버에 닿지 못했으면 0, err.network = true).
   function request(method, path, body, guest) {
     var headers = {}
     var auth = guest ? null : loadAuth()
@@ -19,17 +93,24 @@
     return fetch(BASE + path, { method: method, headers: headers, body: body ? (isForm ? body : JSON.stringify(body)) : undefined })
       .then(function (res) {
         return res.text().then(function (text) {
-          var data = text ? JSON.parse(text) : {}
+          var data = {}
+          try { data = text ? JSON.parse(text) : {} } catch (e) { data = { message: text.slice(0, 200) } }
           if (!res.ok) {
-            // 입력 검사 실패면 어느 칸이 왜 틀렸는지 덧붙인다. 예: (password: Must be at least 8 character(s).)
-            var fields = data.data ? Object.keys(data.data) : []
-            var detail = fields.map(function (k) { return k + ': ' + (data.data[k].message || data.data[k]) }).join(', ')
-            var err = new Error((data.message || 'HTTP ' + res.status) + (detail ? ' (' + detail + ')' : ''))
+            var err = new Error(koreanError(res.status, data))
             err.status = res.status
+            err.serverMessage = data.message || ''
+            err.fields = data.data || {}
             throw err
           }
+          if (auth && auth.token && Date.now() - (auth.refreshedAt || 0) > REFRESH_EVERY_MS) refreshLogin()
           return data
         })
+      }, function (cause) {
+        var err = new Error(NETWORK_MESSAGE)
+        err.status = 0
+        err.network = true
+        err.serverMessage = String((cause && cause.message) || cause)
+        throw err
       })
   }
 
@@ -129,7 +210,7 @@
           list('items', ofOwner, 'sort_order'),
           list('screens', ofOwner, 'no'),
           list('sold_out', ofOwner + "||store='" + store.id + "'"),
-          list('calls', "store='" + store.id + "'", '-created'), // 호출 번호는 가맹점도 자기 것
+          list('calls', "store='" + store.id + "'", '-seq'), // 호출 번호는 가맹점도 자기 것. 순서는 서버 일련번호(B-13)
         ]).then(function (r) {
           var sold = {}
           r[3].forEach(function (s) { sold[s.item] = true })
@@ -167,10 +248,11 @@
       .then(function (res) {
         if (!res.record.store) throw new Error('매장이 연결되지 않은 계정입니다.')
         var token = res.token
-        localStorage.setItem(AUTH_KEY, JSON.stringify({ token: token })) // 매장 종류를 읽는 동안만
+        localStorage.setItem(AUTH_KEY, JSON.stringify({ token: token, refreshedAt: Date.now() })) // 매장 종류를 읽는 동안만
         return getStore(res.record.store).then(function (store) {
           var me = { kind: store.kind, storeId: store.id }
-          localStorage.setItem(AUTH_KEY, JSON.stringify({ token: token, kind: me.kind, storeId: me.storeId }))
+          localStorage.setItem(AUTH_KEY, JSON.stringify({ token: token, kind: me.kind, storeId: me.storeId, refreshedAt: Date.now() }))
+          keepLoginFresh()
           return me
         })
       })
@@ -183,10 +265,42 @@
   }
 
   // 이 기기에 저장된 로그인 { kind, storeId } 또는 null.
-  // ponytail: 토큰이 만료됐는지는 보지 않는다. 만료되면 저장 함수가 401로 실패하니 그때 다시 로그인한다.
+  // 열 때 서버에 로그인 연장을 청해 본다(B-12). 로그인이 끝났으면(401) 지우고 null → 화면이 "다시 로그인해 주세요".
+  // 서버에 닿지 못하면 저장된 로그인을 그대로 돌려준다(서버가 돌아오면 저장할 때 다시 확인된다).
   function session() {
     var auth = loadAuth()
-    return Promise.resolve(auth && auth.storeId ? { kind: auth.kind, storeId: auth.storeId } : null)
+    if (!auth || !auth.storeId) return Promise.resolve(null)
+    return refreshLogin().then(function (now) {
+      if (!now || !now.storeId) return null
+      keepLoginFresh()
+      return { kind: now.kind, storeId: now.storeId }
+    })
+  }
+
+  // 서버 상태(B-11·B-13). { ok: true, behindSeconds } — behindSeconds가 0이 아니면 POS기 시계가 그만큼 과거로 가 있다.
+  // 서버에 닿지 못하면 err.network로 실패한다. 로그인 없이 된다.
+  function health() {
+    return request('GET', '/api/menuboard/health', null, true)
+  }
+
+  // 이 서버의 매장 이름(M-41). { storeName: '우리카페' | null(설치 전·매장 여럿), stores: 매장 수 }. 로그인 없이 된다.
+  function serverInfo() {
+    return request('GET', '/api/menuboard/server-info', null, true)
+  }
+
+  // 로그인한 계정에 남은 알림(R-13). { passwordResetAt: ms } — POS기(reset.html)에서 비밀번호가 바뀐 시각. 없으면 {}.
+  function notices() {
+    return request('GET', '/api/menuboard/notices')
+  }
+
+  // 알림을 봤다고 서버에 알린다(지운다).
+  function noticesSeen() {
+    return request('POST', '/api/menuboard/notices/seen').then(function () {})
+  }
+
+  // "POS기 시계가 맞습니다": 시계 경고를 지운다(시계가 미래로 잘못 가 있다가 바로잡힌 경우). 로그인 필요.
+  function confirmClock() {
+    return request('POST', '/api/menuboard/clock-ok').then(function () {})
   }
 
   function logout() {
@@ -276,13 +390,13 @@
   }
 
   // ── TV 목록 ──
-  // 이 매장에 붙은 TV [{ id, name, screen }]. screen은 TV가 알려 온 지금 화면 번호,
+  // 이 매장에 붙은 TV [{ id, name, screen, lastSeen }]. lastSeen은 TV가 마지막으로 보고한 시각(유닉스 초, 서버 시계), 0이면 아직 없음. screen은 TV가 알려 온 지금 화면 번호,
   // 아직 알려 오지 않았으면 관리 화면에서 정한 번호, 둘 다 없으면 null. 로그인한 매장 계정만 읽을 수 있다.
   function listDevices(storeId) {
     return list('devices', "store='" + storeId + "'", 'name').then(function (rows) {
       return rows.map(function (d) {
         var screen = (d.reported && d.reported.screen) || (d.desired && d.desired.screen) || null
-        return { id: d.id, name: d.name || '', screen: screen }
+        return { id: d.id, name: d.name || '', screen: screen, lastSeen: d.last_seen || 0 }
       })
     })
   }
@@ -293,6 +407,7 @@
     saveItem: saveItem, deleteItem: deleteItem, saveSection: saveSection, deleteSection: deleteSection,
     setSoldOut: setSoldOut, saveScreens: saveScreens, saveStore: saveStore,
     callNumber: callNumber, clearCalls: clearCalls, issuePosKey: issuePosKey,
-    listDevices: listDevices,
+    listDevices: listDevices, health: health, confirmClock: confirmClock,
+    serverInfo: serverInfo, notices: notices, noticesSeen: noticesSeen,
   }
 })()

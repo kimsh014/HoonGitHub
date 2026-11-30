@@ -17,7 +17,8 @@ cronAdd("menuboard_backup", "*/30 * * * *", () => {
 
 cronAdd("menuboard_old_calls", "* * * * *", () => {
   const lib = require(`${__hooks}/safety_lib.js`)
-  lib.clearOldCalls($app)
+  lib.clearOldCalls($app, true)
+  try { lib.touchClock($app) } catch (err) { $app.logger().error("시계 기록 실패", "error", String(err)) }
 })
 
 // 서버가 켜질 때: 꺼져 있던 동안 지난 번호를 비운다(어제 번호가 아침에 뜨지 않게).
@@ -25,7 +26,26 @@ onBootstrap((e) => {
   e.next()
   const lib = require(`${__hooks}/safety_lib.js`)
   try { lib.clearOldCalls(e.app) } catch (err) { /* 첫 설치 직후 마이그레이션 전이면 calls가 아직 없을 수 있다 */ }
+  try {
+    const clock = lib.touchClock(e.app)
+    if (clock.behindSeconds) e.app.logger().warn("POS기 시계가 과거로 돌아감(B-13)", "behindSeconds", clock.behindSeconds)
+  } catch (err) {}
 })
+
+// 수정 화면이 15초마다 부른다. 대답이 없으면 "서버가 꺼져 있습니다"(B-11), behindSeconds가 0이 아니면 시계 경고(B-13).
+// 로그인 없이 된다. 매장 정보는 담지 않는다.
+routerAdd("GET", "/api/menuboard/health", (e) => {
+  const lib = require(`${__hooks}/safety_lib.js`)
+  return e.json(200, { ok: true, now: Date.now(), behindSeconds: lib.clockStatus(e.app).behindSeconds })
+})
+
+// 시계가 미래로 잘못 가 있다가 바로잡힌 경우, 수정 화면의 "시계가 맞습니다" 버튼이 부른다. 로그인한 매장 계정·관리자만.
+routerAdd("POST", "/api/menuboard/clock-ok", (e) => {
+  const lib = require(`${__hooks}/safety_lib.js`)
+  lib.resetClock(e.app)
+  e.app.logger().warn("POS기 시계 경고를 지움")
+  return e.json(200, { behindSeconds: 0 })
+}, $apis.requireAuth("users", "_superusers"))
 
 // 메뉴가 있는 구역은 지우지 못하게 한다. 관리자(superuser)는 그대로 지울 수 있다.
 onRecordDeleteRequest((e) => {
@@ -67,6 +87,30 @@ routerAdd("POST", "/api/menuboard/local-reset", (e) => {
   }
   user.setPassword(password) // 토큰 키도 바뀌어 예전 로그인은 모두 끊긴다
   e.app.save(user)
+  try { lib.notePasswordReset(e.app, user.id) } catch (err) { e.app.logger().error("비밀번호 바뀜 기록 실패", "error", String(err)) }
   e.app.logger().warn("POS기에서 비밀번호를 다시 정함", "email", user.email())
   return e.json(200, { email: user.email() })
 })
+
+// 로그인한 계정에 남은 알림(R-13). { passwordResetAt: ms, seen: 봤는지 } — POS기에서 비밀번호가 마지막으로 바뀐 시각. 없으면 {}.
+routerAdd("GET", "/api/menuboard/notices", (e) => {
+  const lib = require(`${__hooks}/safety_lib.js`)
+  return e.json(200, lib.noticesFor(e.app, e.auth.id))
+}, $apis.requireAuth("users"))
+
+// 알림을 봤다(seen 표시, 시각은 남긴다).
+routerAdd("POST", "/api/menuboard/notices/seen", (e) => {
+  const lib = require(`${__hooks}/safety_lib.js`)
+  lib.clearNotices(e.app, e.auth.id)
+  return e.json(200, {})
+}, $apis.requireAuth("users"))
+
+// 매장 안(사설 주소)에서 온 요청만 받는다(B-42). 서버가 실수로 인터넷에 드러나도 메뉴·로그인·관리자 화면을 막는다.
+// 가장 먼저 돌도록 우선순위를 높게 둔다. MENUBOARD_ALLOW_PUBLIC=1 이면 끈다.
+routerUse(new Middleware((e) => {
+  const lib = require(`${__hooks}/safety_lib.js`)
+  if (!lib.allowPublic() && !lib.isPrivateIP(e.remoteIP())) {
+    throw new ForbiddenError("이 메뉴판 서버는 매장 안 와이파이·랜에서만 쓸 수 있습니다.")
+  }
+  return e.next()
+}, -1000, "menuboard_private_only"))

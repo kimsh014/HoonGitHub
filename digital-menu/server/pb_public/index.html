@@ -155,6 +155,7 @@ body::after{background:var(--glow);opacity:var(--glow-opacity)}
 .calls .rest{display:grid;grid-template-columns:repeat(2,auto);grid-gap:.6em;gap:.6em}
 .calls .rest span{font-size:3.2em;padding:.1em .45em;border-radius:.3em;background:var(--panel);
   border:.03em solid var(--line);box-shadow:var(--card-shadow);font-variant-numeric:tabular-nums}
+.calls .rest .more{grid-column:1/-1;font-size:1.6em;background:none;border:0;box-shadow:none;color:var(--muted);text-align:center} /* 외 N개 (B-39) */
 .calls.empty{flex-direction:column;gap:1em}
 .calls.empty h2{font-size:4em}
 .calls.empty .hint{font-size:1.8em}
@@ -167,6 +168,7 @@ body::after{background:var(--glow);opacity:var(--glow-opacity)}
 #band span{font-size:2.1rem;font-variant-numeric:tabular-nums}
 #band .now{padding:.05rem .9rem;border-radius:.5rem;background:var(--call-bg);color:var(--call-ink);font-size:2.5rem}
 #band .none{font-size:1.25rem;color:var(--band-muted)}
+#band .more{font-size:1.25rem;color:var(--band-muted)} /* 외 N개 (B-39) */
 
 /* 새 번호가 불리면 깜빡임 (이전에 그린 첫 번호와 다를 때만) */
 @keyframes flash{0%,100%{transform:scale(1);filter:none}20%,60%{transform:scale(1.08);filter:brightness(1.6)}40%,80%{transform:scale(1);filter:none}}
@@ -445,6 +447,12 @@ function drawCalls(main, board, fresh) {
     if (!LEGACY.grid && i % 2 === 0) pair = row.appendChild(el('div', '', 'rrow')) // 옛 브라우저: 두 개씩 줄로
     pair.appendChild(el('span', String(n)))
   })
+  // 화면에 못 넣은 번호가 있으면 "외 N개"(B-39): 손님이 자기 번호가 빠진 줄 알게
+  var hidden = calls.length - 1 - rest.length
+  if (hidden > 0) {
+    if (!LEGACY.grid && rest.length % 2 === 0) pair = row.appendChild(el('div', '', 'rrow'))
+    pair.appendChild(el('span', '외 ' + hidden + '개', 'more'))
+  }
 }
 
 function drawBand(band, board, fresh) {
@@ -456,6 +464,16 @@ function drawBand(band, board, fresh) {
   })
   // 화면 너비에 들어가는 만큼만: 오래된 번호부터 뺀다 (가장 최근 번호는 남긴다)
   while (band.scrollWidth > band.clientWidth + 1 && band.children.length > 2) band.removeChild(band.lastChild)
+  // 못 넣은 번호가 있으면 끝에 "외 N개"(B-39). 그 글자가 들어갈 자리만큼 번호를 더 뺀다.
+  var shown = band.children.length - 1
+  if (shown >= calls.length) return
+  var more = band.appendChild(el('span', '', 'more'))
+  do {
+    more.textContent = '외 ' + (calls.length - shown) + '개'
+    if (band.scrollWidth <= band.clientWidth + 1 || shown <= 1) break
+    band.removeChild(more.previousSibling)
+    shown--
+  } while (true)
 }
 
 // 본문이 넘치는지: 상자 밖으로 나간 내용이 있거나, 격자 카드의 사진이 카드 높이의 40%보다 작아졌으면 넘친 것

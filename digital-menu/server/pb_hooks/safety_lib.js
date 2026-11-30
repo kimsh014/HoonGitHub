@@ -63,11 +63,85 @@ function callKeepSeconds() {
   return env > 0 ? env : CALL_KEEP_MINUTES * 60
 }
 
-function clearOldCalls(app) {
-  const before = new Date(Date.now() - callKeepSeconds() * 1000).toISOString().replace("T", " ")
-  const old = app.findRecordsByFilter("calls", "created < {:before}", "", 1000, 0, { before: before })
+// 시계가 과거로 돌아간 뒤(CMOS 배터리 + 차단기)에는 어제 부른 번호의 "만든 시각"이 지금보다 미래다.
+// 그런 번호도 지난 번호로 보고 지운다(1분 넘게 미래인 것). 서버가 켜질 때도 같은 함수가 돈다.
+const FUTURE_SLACK_SECONDS = 60
+
+function sqlTime(ms) {
+  return new Date(ms).toISOString().replace("T", " ")
+}
+
+// 시계가 앞으로 뛰면(CMOS 배터리가 나간 POS기를 Windows가 나중에 바로잡음) 틀린 과거 시각으로 만든 오늘 번호가
+// 한꺼번에 "10분 지남"이 되어 피크 중에 사라진다. 1분마다 도는 정리가 3분 넘게 건너뛴 것을 보면(시계가 뜀 또는 절전)
+// 그 뒤 10분 동안은 "10분 지남"으로 지우지 않는다(미래 시각 번호만 지운다). 서버가 켜질 때(bootstrap)는 그대로 지운다.
+const JUMP_SECONDS = 3 * 60
+
+function clearOldCalls(app, tick) {
+  const now = Date.now()
+  const keep = callKeepSeconds() * 1000
+  let hold = false
+  if (tick) {
+    const store = app.store()
+    const last = store.get("menuboard_lastTick")
+    if (last && now - last > JUMP_SECONDS * 1000) store.set("menuboard_holdUntil", now + keep)
+    store.set("menuboard_lastTick", now)
+    hold = now < (store.get("menuboard_holdUntil") || 0)
+  }
+  const filter = hold ? "created > {:after}" : "created < {:before} || created > {:after}"
+  const old = app.findRecordsByFilter("calls", filter, "", 1000, 0,
+    { before: sqlTime(now - keep), after: sqlTime(now + FUTURE_SLACK_SECONDS * 1000) })
   old.forEach((r) => app.delete(r))
   return old.length
+}
+
+// ── 번호 순서 (B-13) ──
+// 다음 번호의 일련번호: 지금 남아 있는 번호 중 가장 큰 seq + 1(모든 매장 통틀어). 시계와 상관없다.
+// 번호가 모두 지워지면 1부터 다시 시작해도 된다. 순서는 남아 있는 번호끼리만 비교한다.
+function nextCallSeq(app) {
+  const top = app.findRecordsByFilter("calls", "seq > 0", "-seq", 1, 0)
+  return top.length ? top[0].getInt("seq") + 1 : 1
+}
+
+// ── POS기 시계 확인 (B-13) ──
+// 서버가 본 가장 늦은 시각을 pb_data/menuboard_clock.json에 1분마다 적어 둔다.
+// 지금 시각이 그보다 5분 넘게 과거면 시계가 뒤로 간 것: 수정 화면이 "POS기 시계를 맞춰 주세요"를 띄운다.
+// 시계를 맞추면(지금 ≥ 적어 둔 시각) 경고가 저절로 사라진다. 시계가 미래였다가 바로잡힌 경우는 수정 화면의
+// "시계 맞음" 버튼(POST /api/menuboard/clock-ok)으로 적어 둔 시각을 지금으로 되돌린다.
+const CLOCK_BEHIND_SECONDS = 5 * 60
+
+function clockFile(app) {
+  return app.dataDir() + "/menuboard_clock.json"
+}
+
+function readLastSeen(app) {
+  try {
+    const v = JSON.parse(toString($os.readFile(clockFile(app))))
+    return typeof v.lastSeen === "number" ? v.lastSeen : 0
+  } catch (err) {
+    return 0
+  }
+}
+
+function writeLastSeen(app, ms) {
+  $os.writeFile(clockFile(app), JSON.stringify({ lastSeen: ms }), 0o644)
+}
+
+// 1분마다·켜질 때 부른다. 지금이 더 늦으면 적고, { behindSeconds } 를 돌려준다(뒤로 가지 않았으면 0).
+function touchClock(app) {
+  const now = Date.now()
+  const last = readLastSeen(app)
+  if (now > last) writeLastSeen(app, now)
+  return clockStatus(app, now)
+}
+
+function clockStatus(app, now) {
+  now = now || Date.now()
+  const behind = Math.floor((readLastSeen(app) - now) / 1000)
+  return { behindSeconds: behind > CLOCK_BEHIND_SECONDS ? behind : 0 }
+}
+
+function resetClock(app) {
+  writeLastSeen(app, Date.now())
 }
 
 // ── POS기 앞에서만 되는 비밀번호 다시 정하기 (M-10) ──
@@ -88,14 +162,70 @@ function loopbackName(hostPort) {
 // POS기 브라우저에서 연 다른 사이트가 몰래 이 경로를 부르지 못하게(점검표 B-11) 주소 이름도 본다:
 // - Host가 127.0.0.1·localhost가 아니면 거절(주소 이름 바꿔치기, DNS 리바인딩)
 // - Origin이 있으면 그것도 127.0.0.1·localhost여야 함(다른 사이트의 fetch·양식 보내기)
-function requireLocal(e) {
+function requireLocal(e, message) {
   const origin = e.request.header.get("Origin")
   if (!isLocal(e) || !loopbackName(e.request.host) || (origin && !loopbackName(origin.replace(/^[a-z]+:\/\//i, "")))) {
-    throw new ForbiddenError("비밀번호 다시 정하기는 POS기에서 http://127.0.0.1:8090/reset.html 로 열어야 합니다.")
+    throw new ForbiddenError(message || "비밀번호 다시 정하기는 POS기에서 http://127.0.0.1:8090/reset.html 로 열어야 합니다.")
   }
+}
+
+// ── 매장 안에서 온 요청만 받기 (B-42) ──
+// 공유기 포트 포워딩·DMZ·공인 IP 회선으로 서버가 인터넷에 드러나도, 사설 주소(매장 LAN)가 아닌 곳에서 온 요청은 거절한다.
+// 사설 주소: 127/8, 10/8, 172.16/12, 192.168/16, 169.254/16(공유기 없이 직결), 100.64/10(LTE 공유기), IPv6 ::1, fc00::/7, fe80::/10.
+// 나중에 인터넷에 여는 서버(프랜차이즈 본사)는 환경 변수 MENUBOARD_ALLOW_PUBLIC=1 로 끈다.
+function isPrivateIP(ip) {
+  ip = String(ip || "").toLowerCase().replace(/^\[|\]$/g, "").replace(/%.*$/, "")
+  const mapped = ip.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/)
+  if (mapped) ip = mapped[1]
+  const v4 = ip.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/)
+  if (v4) {
+    const a = Number(v4[1]), b = Number(v4[2])
+    return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) ||
+      (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127)
+  }
+  if (ip === "::1") return true
+  return /^f[cd][0-9a-f]{0,2}:/.test(ip) || /^fe[89ab][0-9a-f]?:/.test(ip)
+}
+
+function allowPublic() {
+  return $os.getenv("MENUBOARD_ALLOW_PUBLIC") === "1"
+}
+
+// ── POS기에서 비밀번호를 바꾼 기록 (R-13) ──
+// reset.html로 비밀번호를 바꾸면 그 계정 id와 시각을 pb_data/menuboard_notices.json에 남긴다.
+// 수정 화면은 로그인한 뒤 이 기록을 읽어 "○월 ○일 ○시 POS기에서 비밀번호가 바뀌었습니다"를 띄우고, 확인하면 seen 표시를 한다.
+function noticeFile(app) {
+  return app.dataDir() + "/menuboard_notices.json"
+}
+function readNotices(app) {
+  try {
+    const v = JSON.parse(toString($os.readFile(noticeFile(app))))
+    return v && typeof v === "object" ? v : {}
+  } catch (err) {
+    return {}
+  }
+}
+function writeNotices(app, notices) {
+  $os.writeFile(noticeFile(app), JSON.stringify(notices), 0o600)
+}
+function notePasswordReset(app, userId) {
+  const n = readNotices(app)
+  n[userId] = { passwordResetAt: Date.now() }
+  writeNotices(app, n)
+}
+function noticesFor(app, userId) {
+  return readNotices(app)[userId] || {}
+}
+// 봤다고 표시한다. 시각은 지우지 않는다: 수정 화면이 "마지막으로 POS기에서 비밀번호를 바꾼 때"를 계속 보여 준다.
+// (바꾼 사람이 먼저 로그인해 알림을 지워도 사장님이 나중에 볼 수 있게)
+function clearNotices(app, userId) {
+  const n = readNotices(app)
+  if (n[userId] && !n[userId].seen) { n[userId].seen = true; writeNotices(app, n) }
 }
 
 module.exports = {
   BACKUP_PREFIX, BACKUP_KEEP, MANUAL_PREFIX, MANUAL_KEEP, CALL_KEEP_MINUTES,
   backupNames, backupIfDue, clearOldCalls, isLocal, requireLocal,
+  nextCallSeq, touchClock, clockStatus, resetClock, CLOCK_BEHIND_SECONDS,
+  isPrivateIP, allowPublic, notePasswordReset, noticesFor, clearNotices,
 }

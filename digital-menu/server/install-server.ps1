@@ -273,6 +273,15 @@ for ($i = 0; $i -lt 30 -and -not $up; $i++) {
 if ($up) { Ok "http://127.0.0.1:$Port 에서 서버가 응답합니다." }
 else { Warn "30초 안에 서버가 응답하지 않습니다. $Root\logs 의 오늘 로그를 보세요." }
 
+# ---- 매장 랜 주소 확인 (B-43) ----
+# 서버는 매장 안 주소(사설 주소)에서 온 요청만 받는다(B-42). 공유기 없이 공인 IP를 받는 회선이면 TV가 모두 막힌다.
+$lan = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+    Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' } | ForEach-Object { $_.IPAddress })
+$private = @($lan | Where-Object { $_ -match '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.)' })
+if ($lan.Count -gt 0 -and $private.Count -eq 0) {
+    Warn "이 PC의 주소($($lan -join ', '))가 매장 안 주소(192.168.x.x, 10.x.x.x 등)가 아닙니다. 서버는 매장 안 주소에서 온 요청만 받으므로 TV가 모두 막힙니다. 매장 전용 공유기를 달고 POS기와 TV를 그 공유기에 연결하세요(docs/install-pos.md '매장 안에서만' 참고)."
+}
+
 # ---- 결과 ----
 Write-Host ''
 Write-Host '==================================================' -ForegroundColor Cyan
