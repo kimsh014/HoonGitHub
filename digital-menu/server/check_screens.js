@@ -154,6 +154,19 @@ function clipped() {
     return r
   }, BOARD)
   if (flash.join() !== 'false,false,true') { fails++; console.log('깜빡임 실패', flash) } else console.log('통과 새 번호 깜빡임')
+  // 번호가 넘치면 "외 N개"(B-39): 번호 전용 화면은 9개(지금 1 + 앞 번호 8)까지, 번호 띠는 들어가는 만큼
+  const many = { ...BOARD, calls: Array.from({ length: 30 }, (_, i) => 2000 - i) }
+  await open(page, many, 4, 100)
+  const moreCalls = await page.evaluate(() => (document.querySelector('.calls .rest .more') || {}).textContent)
+  await open(page, many, 1, 100)
+  const moreBand = await page.evaluate(() => {
+    const band = document.getElementById('band'), more = band.querySelector('.more')
+    const shown = band.querySelectorAll('span:not(.label):not(.more)').length
+    return more ? { text: more.textContent, shown, fits: band.scrollWidth <= band.clientWidth + 1 } : null
+  })
+  if (moreCalls !== '외 21개' || !moreBand || moreBand.text !== '외 ' + (30 - moreBand.shown) + '개' || !moreBand.fits) {
+    fails++; console.log('외 N개 실패', moreCalls, moreBand)
+  } else console.log('통과 외 N개', moreCalls, moreBand.text)
   await browser.close()
   console.log(fails ? `실패 ${fails}건` : '모두 통과')
   process.exit(fails ? 1 : 0)

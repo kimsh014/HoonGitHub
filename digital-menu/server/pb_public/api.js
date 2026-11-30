@@ -283,6 +283,21 @@
     return request('GET', '/api/menuboard/health', null, true)
   }
 
+  // 이 서버의 매장 이름(M-41). { storeName: '우리카페' | null(설치 전·매장 여럿), stores: 매장 수 }. 로그인 없이 된다.
+  function serverInfo() {
+    return request('GET', '/api/menuboard/server-info', null, true)
+  }
+
+  // 로그인한 계정에 남은 알림(R-13). { passwordResetAt: ms } — POS기(reset.html)에서 비밀번호가 바뀐 시각. 없으면 {}.
+  function notices() {
+    return request('GET', '/api/menuboard/notices')
+  }
+
+  // 알림을 봤다고 서버에 알린다(지운다).
+  function noticesSeen() {
+    return request('POST', '/api/menuboard/notices/seen').then(function () {})
+  }
+
   // "POS기 시계가 맞습니다": 시계 경고를 지운다(시계가 미래로 잘못 가 있다가 바로잡힌 경우). 로그인 필요.
   function confirmClock() {
     return request('POST', '/api/menuboard/clock-ok').then(function () {})
@@ -375,13 +390,13 @@
   }
 
   // ── TV 목록 ──
-  // 이 매장에 붙은 TV [{ id, name, screen }]. screen은 TV가 알려 온 지금 화면 번호,
+  // 이 매장에 붙은 TV [{ id, name, screen, lastSeen }]. lastSeen은 TV가 마지막으로 보고한 시각(유닉스 초, 서버 시계), 0이면 아직 없음. screen은 TV가 알려 온 지금 화면 번호,
   // 아직 알려 오지 않았으면 관리 화면에서 정한 번호, 둘 다 없으면 null. 로그인한 매장 계정만 읽을 수 있다.
   function listDevices(storeId) {
     return list('devices', "store='" + storeId + "'", 'name').then(function (rows) {
       return rows.map(function (d) {
         var screen = (d.reported && d.reported.screen) || (d.desired && d.desired.screen) || null
-        return { id: d.id, name: d.name || '', screen: screen }
+        return { id: d.id, name: d.name || '', screen: screen, lastSeen: d.last_seen || 0 }
       })
     })
   }
@@ -393,5 +408,6 @@
     setSoldOut: setSoldOut, saveScreens: saveScreens, saveStore: saveStore,
     callNumber: callNumber, clearCalls: clearCalls, issuePosKey: issuePosKey,
     listDevices: listDevices, health: health, confirmClock: confirmClock,
+    serverInfo: serverInfo, notices: notices, noticesSeen: noticesSeen,
   }
 })()

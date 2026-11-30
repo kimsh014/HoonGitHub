@@ -3,7 +3,8 @@
 // 필요한 것: pocketbase 실행 파일(다른 위치면 POCKETBASE 환경 변수), Playwright(npm i playwright, npx playwright install chromium).
 // 확인하는 것: 첫 계정 만들기, 가격 "4,500원" 읽기, 가격 10배 확인창, 100원 단위 경고, 저장 중 버튼 잠금,
 // 어느 TV 화면에 나오는지 안내, 큰 사진을 1920px로 줄여 올림, 품절 목록과 품절 풀기, 메뉴가 있는 구역 지우기 막기,
-// TV 미리보기, TV가 쓰는 화면 지우기 확인(TV 이름), 폰 크기에서 옆으로 넘치지 않음, 서버 꺼짐 안내(B-11)와 끊긴 저장 다시 읽기(M-24), 시계 경고(B-13), 끝난 로그인(B-12), 다시 로그인.
+// TV 미리보기, TV가 쓰는 화면 지우기 확인(TV 이름), 폰 크기에서 옆으로 넘치지 않음, 서버 꺼짐 안내(B-11)와 끊긴 저장 다시 읽기(M-24), 시계 경고(B-13), 끝난 로그인(B-12),
+// 화면 상한 넘는 메뉴(M-38), 화면 구성 확인·되돌리기(M-37), 끊긴 TV(B-37), 비밀번호 바뀜 알림(R-13), 이 서버 이름(M-41), 다시 로그인.
 const assert = require('assert')
 const fs = require('fs')
 const os = require('os')
@@ -219,6 +220,59 @@ async function main(browser) {
   assert.match(dialogs[dialogs.length - 1], /저장하지 않은 다른 수정이 1곳 있습니다/)
   assert.strictEqual(await page.locator('#items .row').first().locator('input[placeholder="메뉴 이름"]').inputValue(), '고친이름')
   console.log('  없는 화면을 띄운 TV 경고, 저장 안 한 줄이 있으면 확인')
+
+  // ── 화면 상한을 넘는 메뉴 안내 (M-38) ──
+  const send = async (method, url, body, who) => call(method, url, body, { Authorization: who || token })
+  const sid = (await items())[0].store
+  const coffee = (await api('/api/collections/sections/records')).items.find((x) => x.name === '커피')
+  await send('POST', '/api/collections/screens/records', { store: sid, no: 2, type: 'list', sections: [coffee.id] })
+  for (let i = 0; i < 11; i++) {
+    await send('POST', '/api/collections/items/records', { store: sid, section: coffee.id, name: '추가메뉴' + i, prices: [{ label: null, amount: 3000 }], sort_order: 100 + i })
+  }
+  await page.reload()
+  await page.locator('#items .over', { hasText: '2번 화면에 안 나옵니다(목록은 10줄까지)' }).first().waitFor({ timeout: 10000 })
+
+  // ── 화면 구성 저장 전 확인과 되돌리기 (M-37) ──
+  await page.getByRole('button', { name: '화면 구성 저장' }).click()
+  await msg('화면 구성을 저장했습니다')
+  assert.match(dialogs[dialogs.length - 1], /번호를 보여 주는 화면\(번호 전용 화면이나 번호 띠\)이 하나도 없습니다/)
+  await page.locator('#screens .row').first().getByRole('button', { name: '빼기' }).click()
+  await page.getByRole('button', { name: '화면 구성 저장' }).click()
+  await msg('화면 구성을 저장했습니다')
+  assert.deepStrictEqual((await api('/api/collections/screens/records')).items.map((x) => x.no), [2])
+  await page.getByRole('button', { name: '방금 바꾼 화면 구성 되돌리기' }).click()
+  await msg('화면 구성을 되돌렸습니다')
+  assert.deepStrictEqual((await api('/api/collections/screens/records?sort=no')).items.map((x) => x.no), [1, 2])
+
+  // ── 끊긴 TV 안내 (B-37) ──
+  const su = (await call('POST', '/api/collections/_superusers/auth-with-password', { identity: 'admin@menu.test', password: 'password-1234' })).token
+  await send('PATCH', `/api/collections/devices/records/${tv.id}`, { last_seen: Math.floor(Date.now() / 1000) - 300 }, su)
+  await page.reload()
+  await page.locator('#tvDown', { hasText: '카운터 TV가' }).waitFor({ timeout: 10000 })
+  assert.match(await page.textContent('#tvDown'), /부터 끊겼습니다: 보드 전원 플러그를 뽑았다가 10초 뒤/)
+
+  // ── POS기에서 비밀번호를 바꾸면 다음 로그인 때 알림 (R-13), 로그인 화면의 "이 서버" (M-41) ──
+  await call('POST', '/api/menuboard/local-reset', { email: EMAIL, password: 'changed-pass-1' })
+  token = null
+  await page.reload()
+  await msg('로그인이 끝났습니다. 다시 로그인해 주세요.')
+  await page.locator('#serverName', { hasText: '이 서버: 검사카페' }).waitFor({ timeout: 10000 })
+  await page.fill('#email', EMAIL)
+  await page.fill('#password', 'changed-pass-1')
+  await page.click('#login')
+  await page.locator('#notice', { hasText: 'POS기에서 비밀번호가 바뀌었습니다' }).waitFor({ timeout: 10000 })
+  await shot('6-password-notice')
+  await page.locator('#notice').getByRole('button', { name: '괜찮습니다' }).click()
+  await page.locator('#notice').waitFor({ state: 'hidden' })
+  await call('POST', '/api/menuboard/local-reset', { email: EMAIL, password: PASSWORD })
+  token = null
+  await page.reload()
+  await page.fill('#email', EMAIL)
+  await page.fill('#password', PASSWORD)
+  await page.click('#login')
+  await page.waitForSelector('#items .row')
+  await page.locator('#notice').getByRole('button', { name: '괜찮습니다' }).click()
+  console.log('  화면 상한 넘는 메뉴 안내, 화면 구성 확인·되돌리기, 끊긴 TV 안내, 비밀번호 바뀜 알림, 이 서버 이름')
 
   // ── 폰 크기: 옆으로 넘치지 않음 ──
   await page.setViewportSize({ width: 390, height: 844 })

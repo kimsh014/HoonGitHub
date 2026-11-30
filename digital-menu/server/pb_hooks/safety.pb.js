@@ -87,6 +87,30 @@ routerAdd("POST", "/api/menuboard/local-reset", (e) => {
   }
   user.setPassword(password) // 토큰 키도 바뀌어 예전 로그인은 모두 끊긴다
   e.app.save(user)
+  try { lib.notePasswordReset(e.app, user.id) } catch (err) { e.app.logger().error("비밀번호 바뀜 기록 실패", "error", String(err)) }
   e.app.logger().warn("POS기에서 비밀번호를 다시 정함", "email", user.email())
   return e.json(200, { email: user.email() })
 })
+
+// 로그인한 계정에 남은 알림(R-13). { passwordResetAt: ms } — POS기에서 비밀번호가 바뀐 시각. 없으면 {}.
+routerAdd("GET", "/api/menuboard/notices", (e) => {
+  const lib = require(`${__hooks}/safety_lib.js`)
+  return e.json(200, lib.noticesFor(e.app, e.auth.id))
+}, $apis.requireAuth("users"))
+
+// 알림을 봤다(지운다).
+routerAdd("POST", "/api/menuboard/notices/seen", (e) => {
+  const lib = require(`${__hooks}/safety_lib.js`)
+  lib.clearNotices(e.app, e.auth.id)
+  return e.json(200, {})
+}, $apis.requireAuth("users"))
+
+// 매장 안(사설 주소)에서 온 요청만 받는다(B-42). 서버가 실수로 인터넷에 드러나도 메뉴·로그인·관리자 화면을 막는다.
+// 가장 먼저 돌도록 우선순위를 높게 둔다. MENUBOARD_ALLOW_PUBLIC=1 이면 끈다.
+routerUse(new Middleware((e) => {
+  const lib = require(`${__hooks}/safety_lib.js`)
+  if (!lib.allowPublic() && !lib.isPrivateIP(e.remoteIP())) {
+    throw new ForbiddenError("이 메뉴판 서버는 매장 안 와이파이·랜에서만 쓸 수 있습니다.")
+  }
+  return e.next()
+}, -1000, "menuboard_private_only"))

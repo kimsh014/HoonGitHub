@@ -147,15 +147,68 @@ function loopbackName(hostPort) {
 // POS기 브라우저에서 연 다른 사이트가 몰래 이 경로를 부르지 못하게(점검표 B-11) 주소 이름도 본다:
 // - Host가 127.0.0.1·localhost가 아니면 거절(주소 이름 바꿔치기, DNS 리바인딩)
 // - Origin이 있으면 그것도 127.0.0.1·localhost여야 함(다른 사이트의 fetch·양식 보내기)
-function requireLocal(e) {
+function requireLocal(e, message) {
   const origin = e.request.header.get("Origin")
   if (!isLocal(e) || !loopbackName(e.request.host) || (origin && !loopbackName(origin.replace(/^[a-z]+:\/\//i, "")))) {
-    throw new ForbiddenError("비밀번호 다시 정하기는 POS기에서 http://127.0.0.1:8090/reset.html 로 열어야 합니다.")
+    throw new ForbiddenError(message || "비밀번호 다시 정하기는 POS기에서 http://127.0.0.1:8090/reset.html 로 열어야 합니다.")
   }
+}
+
+// ── 매장 안에서 온 요청만 받기 (B-42) ──
+// 공유기 포트 포워딩·DMZ·공인 IP 회선으로 서버가 인터넷에 드러나도, 사설 주소(매장 LAN)가 아닌 곳에서 온 요청은 거절한다.
+// 사설 주소: 127/8, 10/8, 172.16/12, 192.168/16, 169.254/16(공유기 없이 직결), 100.64/10(LTE 공유기), IPv6 ::1, fc00::/7, fe80::/10.
+// 나중에 인터넷에 여는 서버(프랜차이즈 본사)는 환경 변수 MENUBOARD_ALLOW_PUBLIC=1 로 끈다.
+function isPrivateIP(ip) {
+  ip = String(ip || "").toLowerCase().replace(/^\[|\]$/g, "").replace(/%.*$/, "")
+  const mapped = ip.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/)
+  if (mapped) ip = mapped[1]
+  const v4 = ip.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/)
+  if (v4) {
+    const a = Number(v4[1]), b = Number(v4[2])
+    return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) ||
+      (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127)
+  }
+  if (ip === "::1") return true
+  return /^f[cd][0-9a-f]{0,2}:/.test(ip) || /^fe[89ab][0-9a-f]?:/.test(ip)
+}
+
+function allowPublic() {
+  return $os.getenv("MENUBOARD_ALLOW_PUBLIC") === "1"
+}
+
+// ── POS기에서 비밀번호를 바꾼 기록 (R-13) ──
+// reset.html로 비밀번호를 바꾸면 그 계정 id와 시각을 pb_data/menuboard_notices.json에 남긴다.
+// 수정 화면은 로그인한 뒤 이 기록을 읽어 "○월 ○일 ○시 POS기에서 비밀번호가 바뀌었습니다"를 띄우고, 확인하면 지운다.
+function noticeFile(app) {
+  return app.dataDir() + "/menuboard_notices.json"
+}
+function readNotices(app) {
+  try {
+    const v = JSON.parse(toString($os.readFile(noticeFile(app))))
+    return v && typeof v === "object" ? v : {}
+  } catch (err) {
+    return {}
+  }
+}
+function writeNotices(app, notices) {
+  $os.writeFile(noticeFile(app), JSON.stringify(notices), 0o600)
+}
+function notePasswordReset(app, userId) {
+  const n = readNotices(app)
+  n[userId] = { passwordResetAt: Date.now() }
+  writeNotices(app, n)
+}
+function noticesFor(app, userId) {
+  return readNotices(app)[userId] || {}
+}
+function clearNotices(app, userId) {
+  const n = readNotices(app)
+  if (n[userId]) { delete n[userId]; writeNotices(app, n) }
 }
 
 module.exports = {
   BACKUP_PREFIX, BACKUP_KEEP, MANUAL_PREFIX, MANUAL_KEEP, CALL_KEEP_MINUTES,
   backupNames, backupIfDue, clearOldCalls, isLocal, requireLocal,
   nextCallSeq, touchClock, clockStatus, resetClock, CLOCK_BEHIND_SECONDS,
+  isPrivateIP, allowPublic, notePasswordReset, noticesFor, clearNotices,
 }

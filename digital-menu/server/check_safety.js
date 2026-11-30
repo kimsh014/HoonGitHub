@@ -1,7 +1,8 @@
 // 매장 위험 점검표의 서버 쪽 1차 대응(pb_hooks/safety.pb.js, 로그인 횟수 제한 마이그레이션)을 검사한다. 사용: node check_safety.js
 // 임시 폴더로 빈 서버(8095)를 잠깐 띄워 검사하므로 켜 둔 서버(8090)는 건드리지 않는다.
 // 확인하는 것: 자동 백업(손 백업은 따로 3개), 서버가 켜질 때 지난 번호 비우기(시계가 과거로 간 번호 포함), 번호 일련번호 순서, 시계 경고와 지우기, 메뉴가 있는 구역은 지우기 막기,
-// POS기 앞(127.0.0.1)에서만 비밀번호 다시 정하기(다른 사이트·주소 이름 바꿔치기 막기), 로그인 횟수 제한.
+// POS기 앞(127.0.0.1)에서만 비밀번호 다시 정하기(다른 사이트·주소 이름 바꿔치기 막기)와 바뀜 알림(R-13), 첫 설치도 POS기에서만(R-14),
+// 서버 정보(M-41), 사설 주소 판정(B-42), 로그인 횟수 제한.
 const assert = require('assert')
 const fs = require('fs')
 const os = require('os')
@@ -63,8 +64,27 @@ async function stopServer() {
   pb = null
 }
 
+// 매장 안(사설 주소)만 받기(B-42)의 주소 판정. 서버 없이 함수만 검사한다.
+function checkPrivateIP() {
+  global.$os = { getenv: () => '' }
+  const { isPrivateIP } = require('./pb_hooks/safety_lib.js')
+  for (const ip of ['127.0.0.1', '10.1.2.3', '172.16.0.1', '172.31.255.1', '192.168.0.10', '169.254.1.1', '100.64.0.1', '::1', '::ffff:192.168.0.5', 'fd12::1', 'fe80::1%eth0']) {
+    assert.ok(isPrivateIP(ip), `매장 안 주소인데 막음: ${ip}`)
+  }
+  for (const ip of ['8.8.8.8', '172.32.0.1', '172.15.0.1', '192.169.0.1', '100.128.0.1', '2001:4860::8888', '::ffff:8.8.8.8', '']) {
+    assert.ok(!isPrivateIP(ip), `인터넷 주소인데 받음: ${ip}`)
+  }
+  delete global.$os
+}
+
 async function main(dir) {
+  checkPrivateIP()
+  // ── 첫 설치는 POS기 앞에서만 (R-14), 로그인 화면의 "이 서버: ○○" (M-41) ──
+  assert.deepStrictEqual(await ok('설치 전 서버 정보', 'GET', '/api/menuboard/server-info'), { storeName: null, stores: 0 })
+  if (lanIP) await fails('매장 와이파이에서 첫 설치', 403, 'POST', '/api/menuboard/setup', { email: 'guest@menu.test', password: 'password-1234', storeName: '손님가게' }, {}, `http://${lanIP}:${PORT}`)
+  await fails('다른 사이트에서 첫 설치', 403, 'POST', '/api/menuboard/setup', { email: 'guest@menu.test', password: 'password-1234', storeName: '손님가게' }, { Origin: 'http://evil.example' })
   await ok('첫 설치', 'POST', '/api/menuboard/setup', { email: 'owner@menu.test', password: 'password-1234', storeName: '안전가게' })
+  assert.deepStrictEqual(await ok('서버 정보', 'GET', '/api/menuboard/server-info'), { storeName: '안전가게', stores: 1 })
   const login = await ok('로그인', 'POST', '/api/collections/users/auth-with-password', { identity: 'owner@menu.test', password: 'password-1234' })
   const owner = auth(login.token)
   const sid = login.record.store
@@ -108,6 +128,12 @@ async function main(dir) {
   await fails('예전 로그인은 끊김', 401, 'POST', '/api/menuboard/pos/key', null, owner)
   await fails('예전 비밀번호', 400, 'POST', '/api/collections/users/auth-with-password', { identity: 'owner@menu.test', password: 'password-1234' })
   const relogin = await ok('새 비밀번호로 로그인', 'POST', '/api/collections/users/auth-with-password', { identity: 'owner@menu.test', password: 'new-password-1' })
+  // POS기에서 비밀번호가 바뀐 것을 다음 로그인 때 알려 준다 (R-13)
+  const notices = await ok('알림', 'GET', '/api/menuboard/notices', null, auth(relogin.token))
+  assert.ok(notices.passwordResetAt > Date.now() - 60000, `비밀번호 바뀜 알림이 없음: ${JSON.stringify(notices)}`)
+  await fails('로그인 없이 알림', 401, 'GET', '/api/menuboard/notices')
+  await ok('알림 확인', 'POST', '/api/menuboard/notices/seen', null, auth(relogin.token))
+  assert.deepStrictEqual(await ok('알림', 'GET', '/api/menuboard/notices', null, auth(relogin.token)), {})
 
   // ── 번호 순서는 서버 일련번호(seq) (B-13). 보낸 seq는 무시한다 ──
   const me2 = auth(relogin.token)
@@ -161,7 +187,7 @@ async function run() {
   try {
     await startServer(dir)
     await main(dir)
-    console.log('OK: 손 백업 3개(자동 백업과 따로), 켜질 때 지난 번호 비우기(시계가 과거로 간 번호 포함), 번호 일련번호 순서, 시계 경고와 지우기, 메뉴 있는 구역 지우기 막기, POS기 앞에서만 비밀번호 다시 정하기, 로그인 횟수 제한 모두 설계대로입니다.')
+    console.log('OK: 손 백업 3개(자동 백업과 따로), 켜질 때 지난 번호 비우기(시계가 과거로 간 번호 포함), 번호 일련번호 순서, 시계 경고와 지우기, 메뉴 있는 구역 지우기 막기, POS기 앞에서만 비밀번호 다시 정하기와 바뀜 알림, 첫 설치도 POS기에서만, 서버 정보, 사설 주소 판정, 로그인 횟수 제한 모두 설계대로입니다.')
   } catch (err) {
     failed = true
     console.error(err)

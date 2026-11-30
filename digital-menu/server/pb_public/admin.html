@@ -37,6 +37,12 @@ img{height:3rem;vertical-align:middle}
 .alarm{position:sticky;top:0;z-index:6;background:#c00;color:#fff;font-size:1.3rem;font-weight:bold;padding:.75rem 1rem;white-space:pre-line}
 .alarm.warn{background:#e80;color:#000}
 .alarm small{display:block;font-size:.95rem;font-weight:normal}
+/* 이 서버의 매장 이름(M-41), 비밀번호 바뀜 알림(R-13), 끊긴 TV(B-37) */
+.server{font-size:1.3rem;font-weight:bold;background:#eef;padding:.5rem 1rem;border-radius:.3rem}
+.notice{background:#ffe9a8;border:2px solid #e80;border-radius:.3rem;padding:.5rem 1rem;margin-bottom:1rem}
+.notice.bad{background:#fdd;border-color:#c00}
+.notice p{margin:.25rem 0}
+.over{color:#a00;font-size:.9em}
 /* TV 미리보기: 1920×1080(세로면 1080×1920)으로 그린 메뉴판을 줄여 보여 준다 */
 #preview{position:fixed;top:0;left:0;right:0;bottom:0;z-index:10;background:rgba(0,0,0,.75);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:.5rem}
 #preview .bar{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;background:#fff;padding:.25rem .5rem;margin-bottom:.5rem;border-radius:.3rem}
@@ -57,15 +63,19 @@ img{height:3rem;vertical-align:middle}
 <div id="msg"></div>
 
 <section id="auth" hidden>
+  <p id="serverName" class="server" hidden></p>
   <h2>로그인</h2>
   <div class="row"><input id="email" type="email" placeholder="이메일"><input id="password" type="password" placeholder="비밀번호 (8자 이상)">
     <button id="login">로그인</button></div>
-  <p>비밀번호를 잊었으면 POS기에서 <a href="http://127.0.0.1:8090/reset.html">http://127.0.0.1:8090/reset.html</a> 을 열어 다시 정하세요.</p>
+  <p>비밀번호를 잊었으면 POS기에서 <a href="http://127.0.0.1:8090/reset.html">http://127.0.0.1:8090/reset.html</a> 을 열어 다시 정하세요.
+    <b>폰에서는 열리지 않습니다. POS기에서 여세요.</b></p>
   <h2>첫 설치 (계정이 하나도 없을 때만)</h2>
   <div class="row"><input id="storeName" placeholder="매장 이름"><button id="signUp">위 이메일·비밀번호로 계정 만들기</button></div>
 </section>
 
 <div id="app" hidden>
+  <div id="notice" class="notice" hidden></div>
+  <div id="tvDown" class="notice bad" hidden></div>
   <section><h2>번호 호출</h2><div id="calls"></div></section>
   <section><h2>지금 품절</h2><div id="soldout"></div></section>
   <section><h2>가게</h2><div id="store"></div></section>
@@ -221,6 +231,7 @@ function photoPicker(url, clearText) {
       return (pending || Promise.resolve(undefined)).then(function (f) { return { file: f || undefined, clear: clear.checked } })
     },
     hasPhoto: function () { return !!file.files[0] || (!!url && !clear.checked) },
+    isCleared: function () { return clear.checked && !file.files[0] },
   }
 }
 
@@ -303,8 +314,64 @@ function checkHealth() {
       load().then(function () {
         say('연결이 돌아와 목록을 다시 읽었습니다. 방금 저장한 내용이 보이면 저장된 것이고, 안 보이면 다시 입력해 저장해 주세요.')
       }, function (err) { recheck = !!err.network })
+    } else if (me && api.listDevices) {
+      api.listDevices(me.storeId).then(function (d) { devices = d; drawTvDown() }, function () {})
     }
   }, function (err) { if (err.network) showDown(true) })
+}
+
+// ── 끊긴 TV (B-37) ──
+// TV는 15초마다 서버에 보고한다(MainActivity REPORT_MS). 90초 넘게 소식이 없고 하루 안에 본 TV만 알린다(하루 넘은 TV는 치운 TV일 수 있다).
+var TV_DOWN_SECONDS = 90, TV_FORGET_SECONDS = 24 * 3600
+function hhmm(sec) {
+  var d = new Date(sec * 1000)
+  return d.getHours() + ':' + ('0' + d.getMinutes()).slice(-2)
+}
+function drawTvDown() {
+  var now = Date.now() / 1000
+  var down = (devices || []).filter(function (d) {
+    return d.lastSeen && now - d.lastSeen > TV_DOWN_SECONDS && now - d.lastSeen < TV_FORGET_SECONDS
+  })
+  $('tvDown').hidden = !down.length
+  fill($('tvDown'), down.map(function (d) {
+    return el('p', { textContent: (d.name || '이름 없는 TV') + '가 ' + hhmm(d.lastSeen) + '부터 끊겼습니다: ' +
+      '보드 전원 플러그를 뽑았다가 10초 뒤 다시 꽂아 주세요. 그래도 안 되면 공유기와 랜선을 확인하세요.' })
+  }))
+}
+
+// ── POS기에서 비밀번호가 바뀜 (R-13) ──
+function drawNotice() {
+  api.notices().then(function (n) {
+    if (!n.passwordResetAt) { $('notice').hidden = true; return }
+    var d = new Date(n.passwordResetAt)
+    var when = (d.getMonth() + 1) + '월 ' + d.getDate() + '일 ' + d.getHours() + '시 ' + d.getMinutes() + '분'
+    function seen(text) {
+      return api.noticesSeen().then(function () { $('notice').hidden = true; if (text) say(text) }, function (err) { failed(err, '알림 지우기') })
+    }
+    fill($('notice'), [
+      el('p', { textContent: when + ' POS기에서 비밀번호가 바뀌었습니다.' }),
+      el('p', { textContent: '직접 바꾼 것이 아니라면, 그만둔 직원이 POS·키오스크 연동 키를 알고 있을 수 있습니다. 연동 키도 새로 만들까요?' }),
+      el('div', { className: 'row' }, [
+        button('연동 키 새로 만들기', function () {
+          $('pos').scrollIntoView()
+          var make = $('pos').querySelector('button')
+          if (make) make.click()
+          seen()
+        }),
+        button('괜찮습니다', function () { seen('알림을 지웠습니다.') }),
+      ]),
+    ])
+    $('notice').hidden = false
+  }, function () {})
+}
+
+// ── 이 서버의 매장 이름 (M-41) ──
+function drawServerName() {
+  api.serverInfo().then(function (info) {
+    $('serverName').hidden = false
+    $('serverName').textContent = info.storeName ? '이 서버: ' + info.storeName
+      : info.stores > 1 ? '이 서버: 매장 ' + info.stores + '곳' : '이 서버: 아직 첫 설치 전입니다'
+  }, function () { $('serverName').hidden = true })
 }
 function aboutTime(sec) {
   if (sec >= 86400) return Math.round(sec / 86400) + '일'
@@ -336,15 +403,56 @@ function screensWith(sectionId) {
     return (s.type === 'grid' || s.type === 'list') && (s.sectionIds || []).indexOf(sectionId) >= 0
   })
 }
-// 메뉴를 저장한 뒤 알려 줄 문구. 사진 격자 화면에는 사진 있는 메뉴만 나온다.
-function whereShown(sectionId, hasPhoto) {
-  var on = screensWith(sectionId)
+// TV 화면 한 장에 들어가는 메뉴 수. index.html의 MAX_GRID·MAX_ROWS와 같아야 한다(M-38).
+var MAX_GRID = 8, MAX_ROWS = 10
+function screenMax(screen) { return screen.type === 'grid' ? MAX_GRID : MAX_ROWS }
+// 화면에 나오는 차례대로 메뉴를 늘어놓는다(구역 순서 → 메뉴 순서). 사진 격자는 사진 있는 메뉴만. 앞에서 screenMax개까지 나온다.
+function screenOrder(screen, items) {
+  var ids = screen.sectionIds || [], out = []
+  board.sections.filter(function (s) { return ids.indexOf(s.id) >= 0 })
+    .sort(function (a, b) { return a.order - b.order })
+    .forEach(function (sec) {
+      items.filter(function (m) { return m.sectionId === sec.id && (screen.type !== 'grid' || m.hasPhoto) })
+        .sort(function (a, b) { return a.order - b.order })
+        .forEach(function (m) { out.push(m) })
+    })
+  return out
+}
+function plainItems() {
+  return board.items.map(function (m) { return { id: m.id, sectionId: m.sectionId, order: m.order, hasPhoto: !!m.photoUrl } })
+}
+// draft = { id(새 메뉴면 없음), sectionId, order, hasPhoto }. 이 메뉴가 화면마다 몇 번째인지.
+// { shown: [화면], noPhoto: [화면], over: [{ screen, pos }] }
+function placement(draft) {
+  var key = draft.id || '__new'
+  var items = plainItems().filter(function (m) { return m.id !== key })
+  var me2 = { id: key, sectionId: draft.sectionId, order: draft.order == null ? 0 : draft.order, hasPhoto: !!draft.hasPhoto }
+  items.push(me2)
+  var r = { shown: [], noPhoto: [], over: [] }
+  screensWith(draft.sectionId).forEach(function (s) {
+    if (s.type === 'grid' && !me2.hasPhoto) return r.noPhoto.push(s)
+    var pos = screenOrder(s, items).indexOf(me2)
+    if (pos >= screenMax(s)) r.over.push({ screen: s, pos: pos + 1 })
+    else r.shown.push(s)
+  })
+  return r
+}
+function overText(over) {
+  return over.map(function (o) {
+    return '순서가 ' + o.pos + '번째라 ' + o.screen.no + '번 화면에 안 나옵니다(' +
+      (o.screen.type === 'grid' ? '사진 격자는 ' + MAX_GRID + '개' : '목록은 ' + MAX_ROWS + '줄') + '까지).'
+  }).join(' ')
+}
+// 메뉴를 저장한 뒤 알려 줄 문구. 사진 격자 화면에는 사진 있는 메뉴만, 화면마다 정해진 개수까지만 나온다.
+function whereShown(draft) {
+  var on = screensWith(draft.sectionId)
   if (!on.length) return '이 구역은 어느 화면에도 없어 TV에 나오지 않습니다. 화면 구성에서 구역을 넣어 주세요.'
-  var shown = on.filter(function (s) { return hasPhoto || s.type !== 'grid' })
-  var noPhoto = on.filter(function (s) { return shown.indexOf(s) < 0 })
-  if (!shown.length) return '사진이 없어 TV에 나오지 않습니다. ' + nos(noPhoto) + '번은 사진 격자 화면이라 사진 있는 메뉴만 나옵니다. 사진을 넣어 주세요.'
-  return '이 메뉴는 TV ' + nos(shown) + '번 화면에 나옵니다.' +
-    (noPhoto.length ? ' (사진이 없어 ' + nos(noPhoto) + '번 사진 격자 화면에는 나오지 않습니다)' : '')
+  var p = placement(draft)
+  var tail = p.over.length ? ' ' + overText(p.over) + ' 순서를 앞으로 당기거나 화면을 하나 더 만들어 구역을 나눠 주세요.' : ''
+  if (!p.shown.length && !p.over.length) return '사진이 없어 TV에 나오지 않습니다. ' + nos(p.noPhoto) + '번은 사진 격자 화면이라 사진 있는 메뉴만 나옵니다. 사진을 넣어 주세요.'
+  if (!p.shown.length) return 'TV에 나오지 않습니다.' + tail
+  return '이 메뉴는 TV ' + nos(p.shown) + '번 화면에 나옵니다.' +
+    (p.noPhoto.length ? ' (사진이 없어 ' + nos(p.noPhoto) + '번 사진 격자 화면에는 나오지 않습니다)' : '') + tail
 }
 // 이 화면 번호를 띄운 TV 이름들. TV 목록을 못 읽었으면 null
 function tvsOn(no) {
@@ -481,7 +589,7 @@ function drawItems() {
       var prices = a2 == null
         ? [{ label: null, amount: a1 }]
         : [{ label: label1.value || null, amount: a1 }, { label: label2.value || null, amount: a2 }]
-      var sectionId = section.value, hasPhoto = photo.hasPhoto(), longName = name.value.trim().length > 20
+      var sectionId = section.value, hasPhoto = photo.hasPhoto(), longName = name.value.trim().length > 20, orderNo = num(order)
       run(save, function () {
         return photo.get().then(function (ph) {
           return api.saveItem(me.storeId, {
@@ -491,16 +599,18 @@ function drawItems() {
           })
         })
       }, function () {
-        return (m.id ? '메뉴를 저장했습니다. ' : '메뉴를 추가했습니다. ') + whereShown(sectionId, hasPhoto) +
+        return (m.id ? '메뉴를 저장했습니다. ' : '메뉴를 추가했습니다. ') + whereShown({ id: m.id, sectionId: sectionId, order: orderNo, hasPhoto: hasPhoto }) +
           (longName ? '\n이름이 20자를 넘어 TV에서 작게 나올 수 있습니다.' : '')
       })
     })
     var del = m.id && button('삭제', function () {
       if (confirm('"' + m.name + '" 메뉴를 지울까요?')) run(del, function () { return api.deleteItem(me.storeId, m.id) }, '메뉴를 지웠습니다.', '지우는 중…')
     })
+    var over = m.id ? placement({ id: m.id, sectionId: m.sectionId, order: m.order, hasPhoto: !!m.photoUrl }).over : []
     return el('div', { className: 'row' + (m.soldOut ? ' sold' : '') }, [
       name, section, label1, amount1.box, amount1.shown, label2, amount2.box, amount2.shown, badge, '순서', order, posCode,
       photo.node, m.id && el('label', {}, [sold, '품절']), save, del,
+      over.length ? el('span', { className: 'over', textContent: overText(over) }) : null,
     ])
   }
   var rows = board.items.map(row)
@@ -558,19 +668,13 @@ function drawScreens() {
       if (seen[screens[i].no]) return say(screens[i].no + '번 화면이 두 번 있습니다. 번호를 바꿔 주세요.')
       seen[screens[i].no] = true
     }
-    // 원래 있던 화면 번호가 빠지면, 그 화면을 띄운 TV에 메뉴가 안 나오므로 한 번 더 묻는다
-    var gone = board.screens.filter(function (s) { return !seen[s.no] })
-    if (gone.length) {
-      var text = gone.map(function (s) {
-        var tvs = tvsOn(s.no)
-        if (!tvs) return s.no + '번 화면을 지우면 그 화면을 띄운 TV에는 메뉴 대신 매장 이름만 나옵니다.'
-        if (!tvs.length) return s.no + '번 화면을 지웁니다. 지금 이 화면을 띄운 TV는 없습니다.'
-        return s.no + '번 화면을 지우면 이 화면을 띄운 TV(' + tvs.join(', ') + ')에는 메뉴 대신 매장 이름만 나옵니다.'
-      })
-      if (!confirm(text.join('\n') + '\n지울까요?')) return say('화면 구성을 저장하지 않았습니다.')
-    }
+    // 손님 앞 화면이 크게 바뀌는 경우는 한 번 더 묻는다(M-37)
+    var text = screenWarnings(screens, seen)
+    if (text.length && !confirm(text.join('\n') + '\n\n이대로 저장할까요? (저장한 뒤 [방금 바꾼 화면 구성 되돌리기]로 되돌릴 수 있습니다)')) return say('화면 구성을 저장하지 않았습니다.')
+    var before = board.screens
     run(save, function () {
-      return Promise.all(screens.map(function (s) { return s.image.get() })).then(function (images) {
+      // 되돌리기용으로 지금 구성을 보관한다. 홍보 이미지는 저장하면 서버에서 지워지므로 미리 받아 둔다.
+      return keepForUndo(before).then(function () { return Promise.all(screens.map(function (s) { return s.image.get() })) }).then(function (images) {
         return api.saveScreens(me.storeId, screens.map(function (s, i) {
           var out = { no: s.no, type: s.type, callBand: s.callBand, sectionIds: s.sectionIds, lines: s.lines }
           if (s.type === 'promo') { out.imageFile = images[i].file; out.imageUrl = images[i].clear ? null : undefined }
@@ -586,13 +690,65 @@ function drawScreens() {
     return el('p', { className: 'warn', textContent: (d.name || '이름 없는 TV') + '는 ' + d.screen + '번 화면을 띄우고 있는데 ' +
       d.screen + '번 화면이 없습니다. 그 TV에는 매장 이름만 나옵니다. 화면을 더하거나 TV 관리 화면에서 화면 번호를 바꿔 주세요.' })
   })
+  var undoBtn = undo && button('방금 바꾼 화면 구성 되돌리기', function () {
+    if (!confirm('화면 구성을 저장하기 전으로 되돌릴까요?')) return
+    var back = undo
+    run(undoBtn, function () { return api.saveScreens(me.storeId, back) }, '화면 구성을 되돌렸습니다.', '되돌리는 중…')
+      .then(function (ok) { if (ok) { undo = null; drawScreens() } })
+  })
   fill($('screens'), lost.concat([list,
     button('화면 더하기', function () {
       var next = 1
       rows.forEach(function (r) { var n = r().no; if (n >= next) next = n + 1 })
       list.appendChild(row({ no: next, type: 'grid' }))
     }),
-    save]))
+    save, undoBtn]))
+}
+
+// 화면 구성을 저장하기 전에 물을 것들(M-37). screens는 지금 입력한 화면들, seen은 그 번호들.
+function screenWarnings(screens, seen) {
+  var text = []
+  // 원래 있던 화면 번호가 빠지면, 그 화면을 띄운 TV에 메뉴가 안 나온다
+  board.screens.filter(function (s) { return !seen[s.no] }).forEach(function (s) {
+    var tvs = tvsOn(s.no)
+    if (!tvs) text.push(s.no + '번 화면을 지우면 그 화면을 띄운 TV에는 메뉴 대신 매장 이름만 나옵니다.')
+    else if (!tvs.length) text.push(s.no + '번 화면을 지웁니다. 지금 이 화면을 띄운 TV는 없습니다.')
+    else text.push(s.no + '번 화면을 지우면 이 화면을 띄운 TV(' + tvs.join(', ') + ')에는 메뉴 대신 매장 이름만 나옵니다.')
+  })
+  // 번호를 보여 주는 화면(번호 전용·번호 띠)이 하나도 없다
+  if (screens.length && !screens.some(function (s) { return s.type === 'calls' || (s.type !== 'calls' && s.callBand) })) {
+    text.push('번호를 보여 주는 화면(번호 전용 화면이나 번호 띠)이 하나도 없습니다. 번호를 불러도 TV에 나오지 않습니다.')
+  }
+  // 나올 메뉴가 없는 메뉴 화면
+  var items = plainItems()
+  screens.forEach(function (s) {
+    if (s.type !== 'grid' && s.type !== 'list') return
+    if (!screenOrder(s, items).length) {
+      text.push(s.no + '번 화면에 나올 메뉴가 없습니다' + (s.type === 'grid' ? '(사진 격자는 사진 있는 메뉴만 나옵니다)' : '') + '. 손님에게 빈 화면이 보입니다.')
+    }
+  })
+  // 홍보 이미지·문구가 지워진다
+  board.screens.filter(function (o) { return o.type === 'promo' }).forEach(function (o) {
+    var now = screens.filter(function (s) { return s.no === o.no })[0]
+    if (!now) return // 화면을 지우는 경우는 위에서 물었다
+    var lostImage = o.imageUrl && (now.type !== 'promo' || now.image.isCleared())
+    var lostLines = (o.lines || []).filter(Boolean).length > (now.type === 'promo' ? now.lines.length : 0)
+    if (lostImage || lostLines) text.push(o.no + '번 홍보 화면의 ' + (lostImage && lostLines ? '이미지와 문구' : lostImage ? '이미지' : '문구') + '가 지워집니다.')
+  })
+  return text
+}
+
+// 직전 화면 구성(saveScreens에 넣을 모양). 이 화면을 연 동안만 기억한다.
+var undo = null
+function keepForUndo(screens) {
+  return Promise.all(screens.map(function (s) {
+    var out = { no: s.no, type: s.type, callBand: !!s.callBand, sectionIds: s.sectionIds || [], lines: s.lines || [] }
+    if (s.type !== 'promo' || !s.imageUrl) return Promise.resolve(out)
+    return fetch(s.imageUrl).then(function (res) { return res.ok ? res.blob() : null }).then(function (blob) {
+      if (blob) out.imageFile = blob // 되돌릴 때 다시 올린다
+      return out
+    }, function () { return out })
+  })).then(function (list) { undo = list })
 }
 
 // ── TV 미리보기 ──
@@ -629,7 +785,10 @@ function start(session) {
   me = session
   $('auth').hidden = !!me
   $('app').hidden = !me
-  if (me) load().catch(function (err) { failed(err, '읽기') })
+  if (me) {
+    load().then(drawTvDown).catch(function (err) { failed(err, '읽기') })
+    drawNotice()
+  } else drawServerName()
 }
 
 function logout(why) {
