@@ -1,6 +1,6 @@
 // 매장 위험 점검표의 서버 쪽 1차 대응(pb_hooks/safety.pb.js, 로그인 횟수 제한 마이그레이션)을 검사한다. 사용: node check_safety.js
 // 임시 폴더로 빈 서버(8095)를 잠깐 띄워 검사하므로 켜 둔 서버(8090)는 건드리지 않는다.
-// 확인하는 것: 자동 백업(손 백업은 따로 3개), 서버가 켜질 때 지난 번호 비우기, 메뉴가 있는 구역은 지우기 막기,
+// 확인하는 것: 자동 백업(손 백업은 따로 3개), 서버가 켜질 때 지난 번호 비우기(시계가 과거로 간 번호 포함), 번호 일련번호 순서, 시계 경고와 지우기, 메뉴가 있는 구역은 지우기 막기,
 // POS기 앞(127.0.0.1)에서만 비밀번호 다시 정하기(다른 사이트·주소 이름 바꿔치기 막기), 로그인 횟수 제한.
 const assert = require('assert')
 const fs = require('fs')
@@ -109,13 +109,38 @@ async function main(dir) {
   await fails('예전 비밀번호', 400, 'POST', '/api/collections/users/auth-with-password', { identity: 'owner@menu.test', password: 'password-1234' })
   const relogin = await ok('새 비밀번호로 로그인', 'POST', '/api/collections/users/auth-with-password', { identity: 'owner@menu.test', password: 'new-password-1' })
 
+  // ── 번호 순서는 서버 일련번호(seq) (B-13). 보낸 seq는 무시한다 ──
+  const me2 = auth(relogin.token)
+  const listCalls = async () => (await ok('번호 목록', 'GET', `/api/collections/calls/records?sort=-seq&filter=${encodeURIComponent(`store='${sid}'`)}`)).items
+  const c1 = await ok('번호 21', 'POST', '/api/collections/calls/records', { store: sid, number: 21, seq: 999999 }, me2)
+  const c2 = await ok('번호 22', 'POST', '/api/collections/calls/records', { store: sid, number: 22 }, me2)
+  assert.ok(c1.seq > 0 && c1.seq < 999999, `보낸 seq를 그대로 씀: ${c1.seq}`)
+  assert.strictEqual(c2.seq, c1.seq + 1, '일련번호는 1씩 늘어야 함')
+  assert.deepStrictEqual((await listCalls()).map((c) => c.number), [22, 21])
+  for (const c of [c1, c2]) await ok('번호 지우기', 'DELETE', `/api/collections/calls/records/${c.id}`, null, me2)
+
+  // ── 시계 확인 (B-13): 처음엔 경고 없음, 로그인 없이 읽힘 ──
+  assert.strictEqual((await ok('서버 상태', 'GET', '/api/menuboard/health')).behindSeconds, 0)
+  await fails('로그인 없이 시계 경고 지우기', 401, 'POST', '/api/menuboard/clock-ok')
+
   // ── 서버가 켜질 때 지난 번호를 비운다 (검사에서는 "지난"을 2초로) ──
-  await ok('번호 부르기', 'POST', '/api/collections/calls/records', { store: sid, number: 12 }, auth(relogin.token))
+  // 시계가 과거로 돌아간 경우도 흉내 낸다: 번호 14의 '만든 시각'을 미래로, 서버가 본 마지막 시각을 하루 뒤로.
+  await ok('번호 부르기', 'POST', '/api/collections/calls/records', { store: sid, number: 12 }, me2)
+  const future = await ok('어제 번호(시계가 뒤로 감)', 'POST', '/api/collections/calls/records', { store: sid, number: 14 }, me2)
   await sleep(2500)
   await stopServer()
+  const sql = 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("update calls set created=? where id=?", ("2099-01-01 00:00:00.000Z", sys.argv[2])); c.commit()'
+  let py = spawnSync('python3', ['-c', sql, path.join(dir, 'data.db'), future.id], { encoding: 'utf8' })
+  if (py.error) py = spawnSync('python', ['-c', sql, path.join(dir, 'data.db'), future.id], { encoding: 'utf8' }) // 윈도
+  assert.strictEqual(py.status, 0, `만든 시각 바꾸기 실패(파이썬 필요): ${py.stderr || py.error}`)
+  fs.writeFileSync(path.join(dir, 'menuboard_clock.json'), JSON.stringify({ lastSeen: Date.now() + 24 * 3600 * 1000 }))
   await startServer(dir, { MENUBOARD_CALL_KEEP_SECONDS: '2' })
   const calls = await ok('번호 목록', 'GET', `/api/collections/calls/records?filter=${encodeURIComponent(`store='${sid}'`)}`)
-  assert.strictEqual(calls.items.length, 0, '켜질 때 지난 번호가 남아 있음')
+  assert.strictEqual(calls.items.length, 0, '켜질 때 지난 번호(미래 시각 포함)가 남아 있음: ' + calls.items.map((c) => c.number))
+  const behind = (await ok('서버 상태', 'GET', '/api/menuboard/health')).behindSeconds
+  assert.ok(behind > 23 * 3600, `시계가 하루 뒤로 갔는데 경고가 없음: ${behind}`)
+  await ok('시계가 맞습니다', 'POST', '/api/menuboard/clock-ok', null, me2)
+  assert.strictEqual((await ok('서버 상태', 'GET', '/api/menuboard/health')).behindSeconds, 0, '시계 경고가 지워지지 않음')
   await ok('방금 부른 번호', 'POST', '/api/collections/calls/records', { store: sid, number: 13 }, auth(relogin.token))
   assert.strictEqual((await ok('번호 목록', 'GET', `/api/collections/calls/records?filter=${encodeURIComponent(`store='${sid}'`)}`)).items.length, 1)
 
@@ -136,7 +161,7 @@ async function run() {
   try {
     await startServer(dir)
     await main(dir)
-    console.log('OK: 손 백업 3개(자동 백업과 따로), 켜질 때 지난 번호 비우기, 메뉴 있는 구역 지우기 막기, POS기 앞에서만 비밀번호 다시 정하기, 로그인 횟수 제한 모두 설계대로입니다.')
+    console.log('OK: 손 백업 3개(자동 백업과 따로), 켜질 때 지난 번호 비우기(시계가 과거로 간 번호 포함), 번호 일련번호 순서, 시계 경고와 지우기, 메뉴 있는 구역 지우기 막기, POS기 앞에서만 비밀번호 다시 정하기, 로그인 횟수 제한 모두 설계대로입니다.')
   } catch (err) {
     failed = true
     console.error(err)

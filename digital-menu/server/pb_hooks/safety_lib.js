@@ -63,11 +63,70 @@ function callKeepSeconds() {
   return env > 0 ? env : CALL_KEEP_MINUTES * 60
 }
 
+// 시계가 과거로 돌아간 뒤(CMOS 배터리 + 차단기)에는 어제 부른 번호의 "만든 시각"이 지금보다 미래다.
+// 그런 번호도 지난 번호로 보고 지운다(1분 넘게 미래인 것). 서버가 켜질 때도 같은 함수가 돈다.
+const FUTURE_SLACK_SECONDS = 60
+
+function sqlTime(ms) {
+  return new Date(ms).toISOString().replace("T", " ")
+}
+
 function clearOldCalls(app) {
-  const before = new Date(Date.now() - callKeepSeconds() * 1000).toISOString().replace("T", " ")
-  const old = app.findRecordsByFilter("calls", "created < {:before}", "", 1000, 0, { before: before })
+  const now = Date.now()
+  const old = app.findRecordsByFilter("calls", "created < {:before} || created > {:after}", "", 1000, 0,
+    { before: sqlTime(now - callKeepSeconds() * 1000), after: sqlTime(now + FUTURE_SLACK_SECONDS * 1000) })
   old.forEach((r) => app.delete(r))
   return old.length
+}
+
+// ── 번호 순서 (B-13) ──
+// 다음 번호의 일련번호: 지금 남아 있는 번호 중 가장 큰 seq + 1(모든 매장 통틀어). 시계와 상관없다.
+// 번호가 모두 지워지면 1부터 다시 시작해도 된다. 순서는 남아 있는 번호끼리만 비교한다.
+function nextCallSeq(app) {
+  const top = app.findRecordsByFilter("calls", "seq > 0", "-seq", 1, 0)
+  return top.length ? top[0].getInt("seq") + 1 : 1
+}
+
+// ── POS기 시계 확인 (B-13) ──
+// 서버가 본 가장 늦은 시각을 pb_data/menuboard_clock.json에 1분마다 적어 둔다.
+// 지금 시각이 그보다 5분 넘게 과거면 시계가 뒤로 간 것: 수정 화면이 "POS기 시계를 맞춰 주세요"를 띄운다.
+// 시계를 맞추면(지금 ≥ 적어 둔 시각) 경고가 저절로 사라진다. 시계가 미래였다가 바로잡힌 경우는 수정 화면의
+// "시계 맞음" 버튼(POST /api/menuboard/clock-ok)으로 적어 둔 시각을 지금으로 되돌린다.
+const CLOCK_BEHIND_SECONDS = 5 * 60
+
+function clockFile(app) {
+  return app.dataDir() + "/menuboard_clock.json"
+}
+
+function readLastSeen(app) {
+  try {
+    const v = JSON.parse(toString($os.readFile(clockFile(app))))
+    return typeof v.lastSeen === "number" ? v.lastSeen : 0
+  } catch (err) {
+    return 0
+  }
+}
+
+function writeLastSeen(app, ms) {
+  $os.writeFile(clockFile(app), JSON.stringify({ lastSeen: ms }), 0o644)
+}
+
+// 1분마다·켜질 때 부른다. 지금이 더 늦으면 적고, { behindSeconds } 를 돌려준다(뒤로 가지 않았으면 0).
+function touchClock(app) {
+  const now = Date.now()
+  const last = readLastSeen(app)
+  if (now > last) writeLastSeen(app, now)
+  return clockStatus(app, now)
+}
+
+function clockStatus(app, now) {
+  now = now || Date.now()
+  const behind = Math.floor((readLastSeen(app) - now) / 1000)
+  return { behindSeconds: behind > CLOCK_BEHIND_SECONDS ? behind : 0 }
+}
+
+function resetClock(app) {
+  writeLastSeen(app, Date.now())
 }
 
 // ── POS기 앞에서만 되는 비밀번호 다시 정하기 (M-10) ──
@@ -98,4 +157,5 @@ function requireLocal(e) {
 module.exports = {
   BACKUP_PREFIX, BACKUP_KEEP, MANUAL_PREFIX, MANUAL_KEEP, CALL_KEEP_MINUTES,
   backupNames, backupIfDue, clearOldCalls, isLocal, requireLocal,
+  nextCallSeq, touchClock, clockStatus, resetClock, CLOCK_BEHIND_SECONDS,
 }

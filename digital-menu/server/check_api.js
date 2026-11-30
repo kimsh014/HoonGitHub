@@ -103,6 +103,26 @@ async function main() {
   await api.login(email, password)
   const sid = me.storeId
 
+  // ── 로그인 연장 (B-12): 열 때 연장, 로그인이 끝났으면 null ──
+  const saved = JSON.parse(kept.menuboard_auth)
+  kept.menuboard_auth = JSON.stringify({ ...saved, refreshedAt: 0 })
+  assert.deepStrictEqual(await api.session(), me)
+  assert.ok(JSON.parse(kept.menuboard_auth).refreshedAt > Date.now() - 60000, 'session()이 로그인을 연장하지 않음')
+  kept.menuboard_auth = JSON.stringify({ ...saved, token: 'expired.token.value' })
+  assert.strictEqual(await api.session(), null, '끝난 로그인은 null이어야 함')
+  assert.strictEqual(kept.menuboard_auth, undefined, '끝난 로그인은 지워야 함')
+  await api.login(email, password)
+
+  // ── 오류 문장은 한국어 (M-24) ──
+  await assert.rejects(api.saveSection(sid, { name: '', order: 1 }),
+    (e) => e.status === 400 && /^이름: 비어 있으면 안 됩니다/.test(e.message), '빈 이름은 "이름: 비어 있으면 안 됩니다"')
+  const offline = loadApi('http://127.0.0.1:1')
+  await assert.rejects(offline.getBoard(sid), (e) => e.network === true && e.status === 0 && /서버에 연결하지 못했습니다/.test(e.message), '서버에 닿지 못하면 한국어 안내')
+  window.api = api
+  // ── 서버 상태 (B-11·B-13) ──
+  assert.strictEqual((await api.health()).behindSeconds, 0)
+  await api.confirmClock()
+
   // ── getBoard: 개인 매장, 매장 번호 없이도 같은 것 ──
   const original = await api.getBoard(sid)
   assert.deepStrictEqual(await api.getBoard(), original)
@@ -272,7 +292,7 @@ async function main() {
   await checkSignUp()
 
   console.log('OK: session·logout·login·signUp, 매장 번호 없는 getBoard, 저장 함수 전부(20MB 사진 포함), ' +
-    '번호 호출(30개 정리, 가맹점), onBoardChange 알림, 가맹점 합치기가 맞고, 샘플 매장은 처음 모양 그대로입니다.')
+    '번호 호출(30개 정리, 가맹점), onBoardChange 알림, 가맹점 합치기, 로그인 연장(B-12), 한국어 오류(M-24), 서버 상태가 맞고, 샘플 매장은 처음 모양 그대로입니다.')
 }
 
 main().then(() => process.exit(0), (e) => { console.error(e); process.exit(1) })

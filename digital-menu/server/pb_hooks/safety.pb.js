@@ -18,6 +18,7 @@ cronAdd("menuboard_backup", "*/30 * * * *", () => {
 cronAdd("menuboard_old_calls", "* * * * *", () => {
   const lib = require(`${__hooks}/safety_lib.js`)
   lib.clearOldCalls($app)
+  try { lib.touchClock($app) } catch (err) { $app.logger().error("시계 기록 실패", "error", String(err)) }
 })
 
 // 서버가 켜질 때: 꺼져 있던 동안 지난 번호를 비운다(어제 번호가 아침에 뜨지 않게).
@@ -25,7 +26,26 @@ onBootstrap((e) => {
   e.next()
   const lib = require(`${__hooks}/safety_lib.js`)
   try { lib.clearOldCalls(e.app) } catch (err) { /* 첫 설치 직후 마이그레이션 전이면 calls가 아직 없을 수 있다 */ }
+  try {
+    const clock = lib.touchClock(e.app)
+    if (clock.behindSeconds) e.app.logger().warn("POS기 시계가 과거로 돌아감(B-13)", "behindSeconds", clock.behindSeconds)
+  } catch (err) {}
 })
+
+// 수정 화면이 15초마다 부른다. 대답이 없으면 "서버가 꺼져 있습니다"(B-11), behindSeconds가 0이 아니면 시계 경고(B-13).
+// 로그인 없이 된다. 매장 정보는 담지 않는다.
+routerAdd("GET", "/api/menuboard/health", (e) => {
+  const lib = require(`${__hooks}/safety_lib.js`)
+  return e.json(200, { ok: true, now: Date.now(), behindSeconds: lib.clockStatus(e.app).behindSeconds })
+})
+
+// 시계가 미래로 잘못 가 있다가 바로잡힌 경우, 수정 화면의 "시계가 맞습니다" 버튼이 부른다. 로그인한 매장 계정·관리자만.
+routerAdd("POST", "/api/menuboard/clock-ok", (e) => {
+  const lib = require(`${__hooks}/safety_lib.js`)
+  lib.resetClock(e.app)
+  e.app.logger().warn("POS기 시계 경고를 지움")
+  return e.json(200, { behindSeconds: 0 })
+}, $apis.requireAuth("users", "_superusers"))
 
 // 메뉴가 있는 구역은 지우지 못하게 한다. 관리자(superuser)는 그대로 지울 수 있다.
 onRecordDeleteRequest((e) => {

@@ -3,7 +3,7 @@
 // 필요한 것: pocketbase 실행 파일(다른 위치면 POCKETBASE 환경 변수), Playwright(npm i playwright, npx playwright install chromium).
 // 확인하는 것: 첫 계정 만들기, 가격 "4,500원" 읽기, 가격 10배 확인창, 100원 단위 경고, 저장 중 버튼 잠금,
 // 어느 TV 화면에 나오는지 안내, 큰 사진을 1920px로 줄여 올림, 품절 목록과 품절 풀기, 메뉴가 있는 구역 지우기 막기,
-// TV 미리보기, TV가 쓰는 화면 지우기 확인(TV 이름), 폰 크기에서 옆으로 넘치지 않음, 다시 로그인.
+// TV 미리보기, TV가 쓰는 화면 지우기 확인(TV 이름), 폰 크기에서 옆으로 넘치지 않음, 서버 꺼짐 안내(B-11)와 끊긴 저장 다시 읽기(M-24), 시계 경고(B-13), 끝난 로그인(B-12), 다시 로그인.
 const assert = require('assert')
 const fs = require('fs')
 const os = require('os')
@@ -228,7 +228,36 @@ async function main(browser) {
   assert.ok(wide <= 390, `폰 화면에서 옆으로 넘침: ${wide}px`)
   await shot('4-phone-390')
 
-  // ── 로그아웃 후 다시 로그인 ──
+  // ── 서버 꺼짐 (B-11·M-24): 큰 빨간 안내, 저장 중 끊기면 연결이 돌아온 뒤 다시 읽기 ──
+  await page.setViewportSize({ width: 1366, height: 768 })
+  await page.reload()
+  await page.waitForSelector('#items .row')
+  await page.route('**/api/**', (r) => r.abort('connectionrefused'))
+  await page.locator('#store').getByRole('button', { name: '저장' }).click()
+  await msg('저장됐는지 알 수 없습니다')
+  assert.ok(await page.isVisible('#down'), '연결이 끊겼는데 "서버가 꺼져 있습니다"가 안 보임')
+  await shot('5-server-down')
+  await page.unroute('**/api/**')
+  await page.waitForSelector('#down', { state: 'hidden', timeout: 20000 })
+  await msg('연결이 돌아와 목록을 다시 읽었습니다')
+  // POS기 시계가 과거로 가 있으면(B-13) 주황 안내
+  await page.route('**/api/menuboard/health', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true,"behindSeconds":7300}' }))
+  await page.reload()
+  await page.waitForSelector('#clock', { state: 'visible', timeout: 10000 })
+  assert.match(await page.textContent('#clockText'), /2시간 과거/)
+  await page.unroute('**/api/menuboard/health')
+  // 로그인이 끝났으면(B-12) 로그인 화면과 안내
+  await page.evaluate(() => localStorage.setItem('menuboard_auth', JSON.stringify({ token: 'expired', kind: 'independent', storeId: 'x' })))
+  await page.reload()
+  await msg('로그인이 끝났습니다. 다시 로그인해 주세요.')
+  assert.ok(await page.isVisible('#auth'), '로그인이 끝났는데 로그인 화면이 아님')
+  console.log('  서버 꺼짐 안내와 다시 읽기, 시계 경고, 끝난 로그인 안내')
+
+  // ── 다시 로그인, 로그아웃 후 다시 로그인 ──
+  await page.fill('#email', EMAIL)
+  await page.fill('#password', PASSWORD)
+  await page.click('#login')
+  await page.waitForSelector('#items .row')
   await page.click('#logout')
   await page.fill('#email', EMAIL)
   await page.fill('#password', PASSWORD)
@@ -253,7 +282,7 @@ async function run() {
     }
     browser = await chromium.launch()
     await main(browser)
-    console.log('OK: 수정 화면의 가격·사진·저장 잠금·구역 지우기·품절·화면 안내·미리보기가 설계대로입니다.')
+    console.log('OK: 수정 화면의 가격·사진·저장 잠금·구역 지우기·품절·화면 안내·미리보기·서버 꺼짐 안내·시계 경고·끝난 로그인 안내가 설계대로입니다.')
   } catch (err) {
     failed = true
     console.error(err)

@@ -33,6 +33,10 @@ img{height:3rem;vertical-align:middle}
 .photo{display:inline-flex;flex-wrap:wrap;gap:.25rem;align-items:center}
 .callNos button{font-size:1.4rem;min-width:5rem}
 #msg{position:sticky;top:0;z-index:5;background:#ffd;padding:.25rem 1rem;min-height:1.4em;white-space:pre-line}
+/* 서버 꺼짐(B-11)·POS기 시계 경고(B-13): 맨 위에 크게 */
+.alarm{position:sticky;top:0;z-index:6;background:#c00;color:#fff;font-size:1.3rem;font-weight:bold;padding:.75rem 1rem;white-space:pre-line}
+.alarm.warn{background:#e80;color:#000}
+.alarm small{display:block;font-size:.95rem;font-weight:normal}
 /* TV 미리보기: 1920×1080(세로면 1080×1920)으로 그린 메뉴판을 줄여 보여 준다 */
 #preview{position:fixed;top:0;left:0;right:0;bottom:0;z-index:10;background:rgba(0,0,0,.75);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:.5rem}
 #preview .bar{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;background:#fff;padding:.25rem .5rem;margin-bottom:.5rem;border-radius:.3rem}
@@ -47,6 +51,9 @@ img{height:3rem;vertical-align:middle}
 </style>
 
 <div class="draft">시안 화면입니다 — 정식 수정 화면이 오기 전까지 쓰는 임시 화면</div>
+<div id="down" class="alarm" hidden>서버가 꺼져 있습니다<small>TV에 번호가 나가지 않습니다. POS기가 켜져 있는지, 바탕화면의 메뉴판 서버가 실행 중인지 확인하세요. 다시 연결되면 이 안내가 저절로 사라집니다.</small></div>
+<div id="clock" class="alarm warn" hidden><span id="clockText"></span><small>시계가 틀리면 부른 번호가 일찍 사라지거나 늦게 사라질 수 있습니다. Windows 시계(오른쪽 아래)를 오늘 날짜·시각으로 맞추세요. CMOS 배터리가 닳았을 수 있습니다.</small>
+  <button id="clockOk">시계가 맞습니다(경고 지우기)</button></div>
 <div id="msg"></div>
 
 <section id="auth" hidden>
@@ -263,11 +270,54 @@ function run(btn, work, done, busyText) {
     return load()
   }).then(function () { unlock(); return true }, function (err) {
     unlock()
-    say('실패: ' + err.message)
-    if (err.status === 401) logout()
+    failed(err)
     return false
   })
 }
+
+// 저장·읽기 실패 알림. 연결이 끊긴 경우(M-24)는 서버가 받았는지 알 수 없으므로, 연결이 돌아오면 목록을 다시 읽어 보여 준다.
+var recheck = false
+function failed(err, what) {
+  if (err.network) {
+    recheck = true
+    showDown(true)
+    say(what ? err.message + ' 연결이 돌아오면 다시 읽습니다.'
+      : '저장하는 중 서버와 연결이 끊겨 저장됐는지 알 수 없습니다. 연결이 돌아오면 목록을 다시 읽어 보여 드립니다.')
+    return
+  }
+  say((what ? what + ' 실패: ' : '실패: ') + err.message)
+  if (err.status === 401) logout('로그인이 끝났습니다. 다시 로그인해 주세요.')
+}
+
+// ── 서버 상태: 15초마다 확인 (B-11 서버 꺼짐, B-13 POS기 시계) ──
+var HEALTH_EVERY_MS = 15000
+function showDown(down) { $('down').hidden = !down }
+function checkHealth() {
+  return api.health().then(function (h) {
+    showDown(false)
+    var behind = h.behindSeconds || 0
+    $('clock').hidden = !behind
+    if (behind) $('clockText').textContent = 'POS기 시계가 ' + aboutTime(behind) + ' 과거로 가 있습니다'
+    if (recheck && me) {
+      recheck = false
+      load().then(function () {
+        say('연결이 돌아와 목록을 다시 읽었습니다. 방금 저장한 내용이 보이면 저장된 것이고, 안 보이면 다시 입력해 저장해 주세요.')
+      }, function (err) { recheck = !!err.network })
+    }
+  }, function (err) { if (err.network) showDown(true) })
+}
+function aboutTime(sec) {
+  if (sec >= 86400) return Math.round(sec / 86400) + '일'
+  if (sec >= 3600) return Math.round(sec / 3600) + '시간'
+  return Math.max(1, Math.round(sec / 60)) + '분'
+}
+$('clockOk').onclick = function () {
+  if (!me) { say('로그인한 뒤에 경고를 지울 수 있습니다.'); return }
+  if (!confirm('Windows 시계가 지금 날짜·시각과 맞는지 확인했나요?')) return
+  api.confirmClock().then(checkHealth).then(function () { say('시계 경고를 지웠습니다.') }, function (err) { failed(err, '경고 지우기') })
+}
+checkHealth()
+setInterval(checkHealth, HEALTH_EVERY_MS)
 
 function load() {
   var tvs = api.listDevices ? api.listDevices(me.storeId).catch(function () { return null }) : Promise.resolve(null)
@@ -579,10 +629,12 @@ function start(session) {
   me = session
   $('auth').hidden = !!me
   $('app').hidden = !me
-  if (me) load().catch(function (err) { say('읽기 실패: ' + err.message) })
+  if (me) load().catch(function (err) { failed(err, '읽기') })
 }
 
-function logout() { api.logout().then(function () { start(null) }) }
+function logout(why) {
+  api.logout().then(function () { start(null); if (typeof why === 'string') say(why) })
+}
 
 $('login').onclick = function () {
   api.login($('email').value, $('password').value).then(start).then(function () { say('') })
@@ -598,7 +650,12 @@ $('signUp').onclick = function () {
   api.signUp($('email').value, $('password').value, $('storeName').value).then(start).then(function () { say('설치를 마쳤습니다.') })
     .catch(function (err) { say('설치 실패: ' + err.message) })
 }
-$('logout').onclick = logout
-api.session().then(start)
+$('logout').onclick = function () { logout() }
+// 열 때 로그인을 연장해 본다. 로그인이 끝났으면(B-12) 로그인 화면과 함께 안내한다.
+var hadLogin = (function () { try { return !!localStorage.getItem('menuboard_auth') } catch (e) { return false } })()
+api.session().then(function (s) {
+  start(s)
+  if (!s && hadLogin) say('로그인이 끝났습니다. 다시 로그인해 주세요.')
+})
 </script>
 </html>
