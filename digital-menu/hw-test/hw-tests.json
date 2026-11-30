@@ -94,6 +94,7 @@
       "title": "판매 보드 기종 합격(RK3568·4K 보드·옛 안드로이드)",
       "day": "기종별 보드가 오면",
       "items": [
+        "H-38",
         "H-35",
         "H-36",
         "H-37"
@@ -1978,6 +1979,62 @@
           "n": "3",
           "do": "저장공간 권한을 뺀 상태(설치 bat 없이 APK만 설치)에서 USB를 꽂습니다.",
           "expect": "'권한이 없습니다… bat 을 다시 실행하세요' 안내가 뜸"
+        }
+      ]
+    },
+    {
+      "id": "H-38",
+      "title": "CTF3568 보드 확인",
+      "risks": [
+        "B-8",
+        "B-32",
+        "B-33",
+        "B-34",
+        "B-35",
+        "R-12",
+        "M-18"
+      ],
+      "where": "pos",
+      "needs": [
+        "adb"
+      ],
+      "minutes": 40,
+      "steps": [
+        {
+          "n": "1",
+          "do": "",
+          "expect": "보드 정보와 WebView 판이 기록됨",
+          "auto": "adb.info"
+        },
+        {
+          "n": "2",
+          "do": "4K TV에 연결하고 adb shell wm size 와 adb shell dumpsys display 의 해상도를 봅니다. TV 화면 캡처(관리 화면)의 그림 크기도 봅니다.",
+          "expect": "3840×2160. 1920×1080이면 B-34에 적고 제조사에 4K UI 설정 문의"
+        },
+        {
+          "n": "3",
+          "do": "adb shell getprop ro.adb.secure, getprop ro.debuggable, adb shell which su 를 봅니다.",
+          "expect": "ro.adb.secure=1, ro.debuggable=0, su 없음이 바람직. 아니면 B-8·R-12에 적음"
+        },
+        {
+          "n": "4",
+          "do": "adb shell pm list packages -3 과 netstat(또는 ss -ltn)으로 미리 깔린 앱과 열린 포트를 적습니다.",
+          "expect": "원격 지원·미러링 앱과 바깥 포트가 없거나, 있으면 끄는 방법을 적음"
+        },
+        {
+          "n": "5",
+          "do": "안드로이드 설정에서 예약 전원 On/Off(타이머) 기본값을 봅니다.",
+          "expect": "꺼져 있음"
+        },
+        {
+          "n": "6",
+          "do": "메뉴판이 뜬 상태에서 멀티탭을 내렸다가 10초 뒤 올립니다.",
+          "expect": "보드가 스스로 켜지고 메뉴판이 뜸"
+        },
+        {
+          "n": "7",
+          "do": "설정 화면에서 화면 방향 90을 저장합니다.",
+          "expect": "세로로 바뀌고 메뉴판이 세로 배치로 그려짐"
         }
       ]
     }
