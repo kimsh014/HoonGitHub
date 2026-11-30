@@ -2041,7 +2041,7 @@
     },
     {
       "id": "H-39",
-      "title": "RK3288 보드 확인",
+      "title": "RK3288 보드(IOT-3288A) 확인",
       "risks": [
         "B-8",
         "B-30",
@@ -2057,6 +2057,11 @@
       ],
       "minutes": 60,
       "steps": [
+        {
+          "n": "0",
+          "do": "IOT-3288A는 USB가 기본 호스트입니다. 보드 설정 > USB > '컴퓨터에 연결'로 바꾼 뒤 PC와 USB 선으로 잇고 install-board-app.bat 을 돌립니다.",
+          "expect": "adb devices 에 보이고 bat이 [실패] 없이 끝남"
+        },
         {
           "n": "1",
           "do": "",
@@ -2093,6 +2098,16 @@
           "n": "6",
           "do": "adb shell getprop ro.adb.secure, getprop ro.debuggable, adb shell pm list packages -3 을 봅니다.",
           "expect": "결과를 적음(B-8)"
+        },
+        {
+          "n": "7",
+          "do": "유선 랜(100Mbps)으로 3840px 홍보 이미지를 새로 올리고 TV에 뜰 때까지 시간을 잽니다.",
+          "expect": "10초 이내"
+        },
+        {
+          "n": "8",
+          "do": "보드에 RTC 전지(CR2032)가 있는지 보고, 메뉴판이 뜬 상태에서 전원을 뽑았다 10초 뒤 꽂습니다.",
+          "expect": "스스로 켜지고 메뉴판이 뜸, 시계가 맞음"
         }
       ]
     }

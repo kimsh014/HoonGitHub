@@ -14,6 +14,7 @@ echo %SDK%| findstr /r "^[0-9][0-9]*$" >nul || set "SDK=0"
 if %SDK% LSS 21 (
   echo [실패] TV에 연결되지 않았거나 안드로이드 5 미만입니다. 아무것도 설치하지 않았습니다.
   echo        USB 선, TV 화면의 'USB 디버깅 허용', 연결된 기기가 하나뿐인지 확인한 뒤 다시 실행하세요.
+  echo        RK3288 보드(IOT-3288A 등)는 보드 설정 - USB - '컴퓨터에 연결'로 바꿔야 USB로 연결됩니다.
   pause
   exit /b 1
 )
