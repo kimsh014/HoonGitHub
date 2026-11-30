@@ -78,6 +78,9 @@ function cleanReported(r) {
     note: str(r.note, 200),                                // 그 밖의 알림(예: 바꾸라는 서버 주소에 붙지 못함)
     width: int(r.width, 0, 10000),
     height: int(r.height, 0, 10000),
+    starts: int(r.starts, 0, 1e6),                         // 오늘(TV 시계 기준) 앱이 켜진 횟수(B-37: 자꾸 꺼졌다 켜지는 TV 찾기)
+    startedAt: int(r.startedAt, 0, 1e13),                  // 마지막으로 켜진 시각(밀리초, TV 시계)
+    upSeconds: int(r.upSeconds, 0, 1e9),                   // 마지막으로 켜진 뒤 지난 초(TV 시계가 틀려도 맞음)
   }
 }
 

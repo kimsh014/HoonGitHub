@@ -39,7 +39,17 @@ final class Remote {
         SharedPreferences p = c.getSharedPreferences("board", Context.MODE_PRIVATE);
         String token = p.getString("deviceToken", null);
         String tokenServer = p.getString("deviceServer", null);
-        if (token == null || !server.equals(tokenServer)) {
+        if (token != null && !server.equals(tokenServer)) {
+            // 서버 주소만 바뀐 경우(공유기·POS기 IP 변경): 새 서버가 이 TV를 아는지 증명받고 같은 토큰을 쓴다(R-8).
+            // 모르는 서버(새로 설치한 POS기 등)면 새로 등록한다. 사람이 고른 주소라서 여기까지 왔다(자동 이동은 knows()로 미리 막음).
+            if (knows(server, token) == Boolean.TRUE) {
+                p.edit().putString("deviceServer", server).apply();
+                Log.i(TAG, "새 서버 주소가 이 TV를 압니다. 같은 TV로 이어서 씁니다");
+            } else {
+                token = null;
+            }
+        }
+        if (token == null) {
             token = register(c, server);
             if (token == null) return null;
         }
@@ -70,6 +80,49 @@ final class Remote {
             Log.w(TAG, "보고 실패", e);
             return null;
         }
+    }
+
+    /** 이 TV의 기기 토큰. 아직 등록 전이면 null. */
+    static String token(Context c) {
+        return c.getSharedPreferences("board", Context.MODE_PRIVATE).getString("deviceToken", null);
+    }
+
+    /**
+     * server가 이 TV를 등록한 서버(토큰의 해시를 가진 서버)인지 묻는다(점검표 R-7②). 토큰은 보내지 않는다.
+     * TRUE = 안다(증명이 맞음), FALSE = 모르거나 증명이 틀림(가짜 서버·새로 설치한 서버), null = 물어보지 못함(연결 실패).
+     * 백그라운드 스레드에서 부른다.
+     */
+    static Boolean knows(String server, String token) {
+        try {
+            byte[] r = new byte[24];
+            new java.security.SecureRandom().nextBytes(r);
+            String nonce = hex(r);
+            String tokenHash = sha256Hex(token);
+            JSONObject body = new JSONObject().put("nonce", nonce).put("hint", sha256Hex(tokenHash).substring(0, 16));
+            Net.Reply reply = Net.post("http://" + server + "/api/menuboard/devices/challenge", null, "application/json",
+                    body.toString().getBytes(StandardCharsets.UTF_8), 5000);
+            if (reply.status == 404 || reply.status == 400) return Boolean.FALSE;
+            if (reply.status != 200) return null;
+            String proof = new JSONObject(reply.body).optString("proof", "");
+            javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+            mac.init(new javax.crypto.spec.SecretKeySpec(tokenHash.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            String want = hex(mac.doFinal(nonce.getBytes(StandardCharsets.UTF_8)));
+            return java.security.MessageDigest.isEqual(want.getBytes(StandardCharsets.UTF_8),
+                    proof.toLowerCase().getBytes(StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            Log.w(TAG, "서버 확인 실패", e);
+            return null;
+        }
+    }
+
+    static String sha256Hex(String s) throws Exception {
+        return hex(java.security.MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    private static String hex(byte[] b) {
+        StringBuilder sb = new StringBuilder(b.length * 2);
+        for (byte x : b) sb.append(String.format("%02x", x & 0xff));
+        return sb.toString();
     }
 
     // ponytail: 서버에 매장이 여럿이면(프랜차이즈 서버) 매장 번호를 함께 보내야 한다. 지금은 매장 하나인 서버만.
