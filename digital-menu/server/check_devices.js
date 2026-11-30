@@ -53,8 +53,21 @@ async function main() {
     { version: '1.2', model: 'RK3568', reported: { server: '192.168.0.10:8090', screen: 1, zoom: 100, rotation: 0, brightness: -1, rev: 0, junk: 'x'.repeat(9000) } }, tv)
   assert.deepStrictEqual(o, { id: reg.id, rev: 0, desired: {}, restartRev: 0, shotRev: 0, adbSeconds: 0 })
 
+  // ── 서버가 이 TV를 아는지 증명 (R-7②): 토큰을 보내지 않고, 서버가 토큰 해시를 아는지만 확인한다 ──
+  const crypto = require('crypto')
+  const sha = (x) => crypto.createHash('sha256').update(x).digest('hex')
+  const tokenHash = sha(reg.token)
+  const nonce = crypto.randomBytes(24).toString('hex')
+  const proof = (await ok('증명', 'POST', '/api/menuboard/devices/challenge', { nonce, hint: sha(tokenHash).slice(0, 16) })).proof
+  assert.strictEqual(proof, crypto.createHmac('sha256', tokenHash).update(nonce).digest('hex'), '증명이 TV가 계산한 값과 다름')
+  await fails('모르는 TV', 404, 'POST', '/api/menuboard/devices/challenge', { nonce, hint: sha(sha('mbdev_other')).slice(0, 16) })
+  await fails('틀린 형식', 400, 'POST', '/api/menuboard/devices/challenge', { nonce: 'short', hint: 'x' })
+  // 켜진 횟수 보고 (B-37)
+  await ok('켜진 횟수 보고', 'POST', '/api/menuboard/devices/report', { version: '1.2', model: 'RK3568', reported: { server: '192.168.0.10:8090', screen: 1, zoom: 100, rotation: 0, brightness: -1, rev: 0, starts: 3, startedAt: 1796000000000, upSeconds: 120 } }, tv)
+
   const list = await ok('관리 화면 목록', 'GET', '/api/collections/devices/records', null, owner)
   assert.strictEqual(list.items.length, 1)
+  assert.strictEqual(list.items[0].reported.starts, 3, '켜진 횟수가 저장되지 않음')
   const row = list.items[0]
   assert.strictEqual(row.name, 'TV 1')
   assert.ok(!('token_hash' in row), '토큰 해시가 응답에 보임')
@@ -135,7 +148,7 @@ async function run() {
       await sleep(100)
     }
     await main()
-    console.log('OK: TV 등록·보고, 설정 바꾸기, 재시작·캡처·A/S 연결 요청, 캡처 사진, 매장 구분, TV 지우기 모두 설계대로입니다.')
+    console.log('OK: TV 등록·보고, 설정 바꾸기, 재시작·캡처·A/S 연결 요청, 캡처 사진, 매장 구분, TV 지우기, 서버가 TV를 아는지 증명(R-7②), 켜진 횟수 보고(B-37) 모두 설계대로입니다.')
   } catch (err) {
     failed = true
     console.error(err)

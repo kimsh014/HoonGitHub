@@ -90,6 +90,7 @@ public class MainActivity extends Activity {
         File tmp = new File(getFilesDir(), "last.tmp.mht");
         // 임시 파일에 쓴 뒤 바꿔 넣어, 저장 도중 꺼져도 이전 화면이 깨지지 않게 한다
         lastArchive = System.currentTimeMillis();
+        prefs.edit().putLong("lastArchive", lastArchive).commit(); // 앱이 다시 떠도 10분 제한을 지킨다(B-38)
         web.saveWebArchive(tmp.getPath(), false, path -> {
             if (path != null && tmp.renameTo(archive)) Log.i(TAG, "마지막 화면 저장: " + archive);
         });
@@ -99,6 +100,11 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         prefs = getSharedPreferences("board", MODE_PRIVATE);
+        // 마지막 화면 저장 시각을 이어받는다(B-38). 다시 뜰 때마다 3초 만에 무거운 저장을 하지 않게.
+        // 시계가 뒤로 가서 미래 값이 되면 버린다.
+        lastArchive = prefs.getLong("lastArchive", 0);
+        if (lastArchive > System.currentTimeMillis()) lastArchive = 0;
+        if (state == null) countStart();
         Watchdog.schedule(this); // 안드로이드 5~7: 앱이 꺼지면 1분 안에 다시 띄운다
         archive = new File(getFilesDir(), "last.mht");
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -120,6 +126,29 @@ public class MainActivity extends Activity {
         registerUsb();
         enforceAdb();
     }
+
+    /** 앱이 새로 켜진 횟수를 센다(B-37). 날짜는 TV 시계 기준, 켜진 뒤 지난 시간은 시계와 상관없이 잰다.
+     *  사람이 시킨 재시작(관리 화면·USB restart=yes)은 고장이 아니므로 세지 않는다. */
+    private void countStart() {
+        String today = today();
+        boolean planned = prefs.getBoolean("plannedRestart", false);
+        int before = today.equals(prefs.getString("startsDay", "")) ? prefs.getInt("starts", 0) : 0;
+        int starts = planned ? before : before + 1;
+        prefs.edit().putString("startsDay", today).putInt("starts", starts).putBoolean("plannedRestart", false)
+                .putLong("startedAt", System.currentTimeMillis()).apply();
+        startedElapsed = android.os.SystemClock.elapsedRealtime();
+    }
+
+    private static String today() {
+        return new java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(new java.util.Date());
+    }
+
+    /** 오늘 켜진 횟수. 날짜가 바뀌었으면 0(어제 횟수가 다음 재시작까지 남아 경보가 계속 뜨지 않게). */
+    private int startsToday() {
+        return today().equals(prefs.getString("startsDay", "")) ? prefs.getInt("starts", 0) : 0;
+    }
+
+    private long startedElapsed = android.os.SystemClock.elapsedRealtime();
 
     /** 와이파이·랜이 다시 잡히면 15~30초를 기다리지 않고 바로 서버를 확인한다. */
     private void registerNetwork() {
@@ -202,10 +231,10 @@ public class MainActivity extends Activity {
     public boolean dispatchKeyEvent(KeyEvent e) {
         // WebView보다 먼저 가로챈다. 메뉴판 화면은 키 입력을 쓰지 않는다.
         switch (e.getKeyCode()) {
-            case KeyEvent.KEYCODE_MENU:     // 키보드·일부 리모컨
             case KeyEvent.KEYCODE_SETTINGS: // 안드로이드 TV 리모컨의 설정(톱니) 버튼
                 if (e.getAction() == KeyEvent.ACTION_UP) openSettings();
                 return true;
+            case KeyEvent.KEYCODE_MENU:        // 키보드·일부 리모컨: 2초 눌러야 설정(R-15, 키보드를 꽂은 손님이 한 번에 못 열게)
             case KeyEvent.KEYCODE_DPAD_CENTER: // 리모컨 확인 버튼을 2초 누르면 설정
             case KeyEvent.KEYCODE_ENTER:
             case KeyEvent.KEYCODE_NUMPAD_ENTER:
@@ -318,6 +347,11 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public void onPageFinished(WebView v, String url) {
+                if (v == web && downSince != 0) showDown(); // 저장 화면을 띄운 뒤에도 끊김 표시
+            }
+
+            @Override
             public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
                 // 24시간 장비: 렌더러가 죽어도 앱은 살아남아 화면을 새로 만든다
                 Log.e(TAG, "WebView 렌더러 종료(crash=" + d.didCrash() + "), 다시 만듭니다");
@@ -384,6 +418,9 @@ public class MainActivity extends Activity {
     private void onHealth(String server, boolean ok) {
         if (!resumed || !server.equals(server())) return; // 그 사이 설정이 바뀌었거나 화면을 떠났다
         main.removeCallbacks(poll);
+        if (!ok && downSince == 0) downSince = android.os.SystemClock.elapsedRealtime();
+        if (ok) downSince = 0;
+        showDown();
         if (ok) {
             fails = 0;
             if (!live || lost) {
@@ -417,13 +454,28 @@ public class MainActivity extends Activity {
         lastFind = now;
         new Thread(() -> {
             Map<String, String> all = Net.discover(this);
+            // 우리 매장 번호를 알면 같은 번호의 서버만 본다(공유기를 같이 쓰는 옆 가게 서버나 가짜 서버로 옮겨 가지 않게)
+            String mine0 = prefs.getString("storeId", null);
+            List<String> found0 = new ArrayList<>();
+            for (Map.Entry<String, String> en : all.entrySet())
+                if (mine0 == null || mine0.equals(en.getValue())) found0.add(en.getKey());
+            // 매장 번호는 공개라 흉내 낼 수 있다. 이 TV를 등록한 서버인지 기기 토큰으로 확인한 뒤에만 옮긴다(R-7②).
+            String token = Remote.token(this);
+            Boolean knows = found0.size() == 1 && token != null ? Remote.knows(found0.get(0), token) : Boolean.TRUE;
             main.post(() -> {
-                // 우리 매장 번호를 알면 같은 번호의 서버만 본다(공유기를 같이 쓰는 옆 가게 서버나 가짜 서버로 옮겨 가지 않게)
-                String mine = prefs.getString("storeId", null);
-                List<String> found = new ArrayList<>();
-                for (Map.Entry<String, String> en : all.entrySet())
-                    if (mine == null || mine.equals(en.getValue())) found.add(en.getKey());
+                String mine = mine0;
+                List<String> found = found0;
                 if (found.size() != 1 || found.get(0).equals(server) || !server.equals(server())) return;
+                if (knows == null) {
+                    Log.w(TAG, "같은 매장 번호의 서버를 찾았지만 확인하지 못했습니다. 다음에 다시 봅니다: " + found.get(0));
+                    return;
+                }
+                if (!knows) {
+                    Log.w(TAG, "같은 매장 번호의 서버를 찾았지만 이 TV를 모릅니다. 옮기지 않습니다: " + found.get(0));
+                    prefs.edit().putString("note", "같은 매장 번호의 다른 서버(" + found.get(0) + ")가 이 TV를 몰라 옮기지 않았습니다. "
+                            + "백업 없이 POS기를 새로 설치했거나 서버가 옛 버전이면 TV 설정 화면이나 USB 설정 파일로 주소를 넣어 주세요").apply();
+                    return;
+                }
                 if (save(prefs, found.get(0), String.valueOf(prefs.getInt("screen", 1)),
                         String.valueOf(prefs.getInt("zoom", 100))) != null) return;
                 if (mine != null) prefs.edit().putString("storeId", mine).apply();
@@ -463,6 +515,31 @@ public class MainActivity extends Activity {
         }
         main.removeCallbacks(poll);
         main.postDelayed(poll, POLL_MS);
+    }
+
+    // ── 서버 연결 끊김 표시 (B-11) ──
+    // 서버 확인이 1분 넘게 실패하면 화면 구석에 "서버 연결 끊김 N분째"를 띄우고 번호 띠·번호를 숨긴다(저장 화면 포함).
+    // 손님이 지난 번호를 기다리지 않게, 직원이 TV를 보고 알 수 있게. 화면(웹) 안에 넣어 TV 방향 회전을 그대로 따른다.
+    private static final long DOWN_SHOW_MS = 60000;
+    private long downSince; // 서버 확인이 처음 실패한 때(부팅 후 경과 ms). 0 = 연결됨
+
+    private void showDown() {
+        if (web == null) return;
+        long ms = downSince == 0 ? 0 : android.os.SystemClock.elapsedRealtime() - downSince;
+        String js;
+        if (ms < DOWN_SHOW_MS) {
+            js = "(function(){var d=document.getElementById('mbDown');if(d)d.parentNode.removeChild(d);"
+                    + "var s=document.getElementById('mbDownCss');if(s)s.parentNode.removeChild(s)})()";
+        } else {
+            String text = "POS기(서버) 연결 끊김 " + (ms / 60000) + "분째";
+            js = "(function(){if(!document.body)return;var d=document.getElementById('mbDown');if(!d){d=document.createElement('div');d.id='mbDown';"
+                    + "d.style.cssText='position:fixed;right:1.2vmin;bottom:1.2vmin;z-index:2147483647;background:rgba(160,0,0,.85);color:#fff;"
+                    + "font:bold 2.4vmin sans-serif;padding:.4em .9em;border-radius:.4em';document.body.appendChild(d)}"
+                    + "d.textContent='" + text + "';"
+                    + "if(!document.getElementById('mbDownCss')){var s=document.createElement('style');s.id='mbDownCss';"
+                    + "s.textContent='#band,.calls .now-box,.calls .prev-box{visibility:hidden!important}';document.head.appendChild(s)}})()";
+        }
+        if (Build.VERSION.SDK_INT >= 19) web.evaluateJavascript(js, null);
     }
 
     private void showMessage(String title, String detail) {
@@ -542,7 +619,9 @@ public class MainActivity extends Activity {
                     .put("adb", adb == null ? JSONObject.NULL : adb).put("canAdb", canAdb)
                     .put("rev", prefs.getInt("appliedRev", 0))
                     .put("usb", prefs.getString("usbResult", "")).put("note", prefs.getString("note", ""))
-                    .put("width", root.getWidth()).put("height", root.getHeight());
+                    .put("width", root.getWidth()).put("height", root.getHeight())
+                    .put("starts", startsToday()).put("startedAt", prefs.getLong("startedAt", 0))
+                    .put("upSeconds", (android.os.SystemClock.elapsedRealtime() - startedElapsed) / 1000);
         } catch (Exception ignored) {
             // put 은 숫자가 NaN 일 때만 실패한다
         }
@@ -585,8 +664,21 @@ public class MainActivity extends Activity {
         String next = d.optString("server", "");
         if (!next.isEmpty() && !next.equals(server)) {
             new Thread(() -> {
-                boolean ok = Net.healthy(next);
+                // 새 주소가 이 TV를 아는 서버여야 옮긴다(R-7②). 그만둔 직원이 가짜 서버로 돌려놓지 못하게.
+                String token = Remote.token(this);
+                boolean alive = Net.healthy(next);
+                Boolean knows = alive && token != null ? Remote.knows(next, token) : Boolean.valueOf(alive);
+                boolean ok = alive && knows == Boolean.TRUE;
                 main.post(() -> {
+                    if (alive && knows == null) {
+                        prefs.edit().putString("note", "새 서버 주소 " + next + " 에 이 TV를 아는지 묻지 못해 그대로 둡니다. 잠시 뒤 다시 바꿔 보세요").apply();
+                        return;
+                    }
+                    if (alive && !ok) {
+                        prefs.edit().putString("note", "새 서버 주소 " + next + " 가 이 TV를 몰라 그대로 둡니다. 다른 POS기나 백업 없이 새로 설치한 서버로는 "
+                                + "옮기지 않습니다. 새 POS기에 백업을 복원하거나 TV 설정 화면·USB 설정 파일로 주소를 넣어 주세요").apply();
+                        return;
+                    }
                     if (ok && save(prefs, next, String.valueOf(prefs.getInt("screen", 1)),
                             String.valueOf(prefs.getInt("zoom", 100))) == null) {
                         Log.i(TAG, "원격으로 서버 주소 변경: " + next);
@@ -628,6 +720,7 @@ public class MainActivity extends Activity {
     /** 메뉴판 앱 다시 켜기(별도 프로세스의 RestartActivity 가 이 프로세스를 끝내고 다시 띄운다). */
     private void restartApp() {
         Log.i(TAG, "원격 요청으로 앱을 다시 켭니다");
+        prefs.edit().putBoolean("plannedRestart", true).commit(); // 켜진 횟수 경보(B-37)에 세지 않는다
         startActivity(new Intent(this, RestartActivity.class)
                 .putExtra(RestartActivity.EXTRA_PID, Process.myPid())
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
@@ -674,6 +767,9 @@ public class MainActivity extends Activity {
                         prefs.edit().putString("usbResult", "실패: " + why).apply();
                         Toast.makeText(this, why, Toast.LENGTH_LONG).show();
                     });
+                } else if (mounted) {
+                    // 꽂았는데 파일이 없으면 알린다(M-25). 사진 USB 등 다른 USB일 수도 있어 기록은 남기지 않는다
+                    main.post(() -> Toast.makeText(this, "USB에 " + UsbConfig.FILE + " 파일이 없습니다(맨 위 폴더에 두세요)", Toast.LENGTH_LONG).show());
                 }
                 return;
             }
@@ -682,7 +778,11 @@ public class MainActivity extends Activity {
             try {
                 m = UsbConfig.read(file);
                 MessageDigest md = MessageDigest.getInstance("SHA-256");
-                md.update(m.toString().getBytes("UTF-8"));
+                // 설정 값만으로 해시한다(줄 번호·틀린 줄 표시는 빼고): 주석·빈 줄만 고쳐도, 앱을 업데이트해도 같은 파일을 다시 적용하지 않게
+                Map<String, String> values = new java.util.LinkedHashMap<>();
+                for (Map.Entry<String, String> en : m.entrySet())
+                    if (!en.getKey().startsWith("#")) values.put(en.getKey(), en.getValue());
+                md.update(values.toString().getBytes("UTF-8"));
                 hash = android.util.Base64.encodeToString(md.digest(), android.util.Base64.NO_WRAP);
             } catch (Exception e) {
                 String why = UsbConfig.canRead(this) ? e.getMessage()
@@ -696,7 +796,10 @@ public class MainActivity extends Activity {
                 return;
             }
             main.post(() -> {
-                if (hash.equals(prefs.getString("usbHash", ""))) return; // 이미 적용한 내용
+                if (hash.equals(prefs.getString("usbHash", ""))) { // 이미 적용한 내용
+                    if (mounted) Toast.makeText(this, "USB 설정 파일: 이미 적용한 내용이라 그대로 둡니다", Toast.LENGTH_LONG).show();
+                    return;
+                }
                 prefs.edit().putString("usbHash", hash).commit();
                 applyUsb(m);
             });
@@ -709,12 +812,12 @@ public class MainActivity extends Activity {
         String err = save(prefs, server, get(m, "screen", String.valueOf(prefs.getInt("screen", 1))),
                 get(m, "zoom", String.valueOf(prefs.getInt("zoom", 100))));
         if (m.containsKey("server") || m.containsKey("screen") || m.containsKey("zoom")) {
-            if (err == null) done.add("서버·화면·배율"); else errors.add(err);
+            if (err == null) done.add("서버·화면·배율"); else errors.add(UsbConfig.lines(m, "server", "screen", "zoom") + err);
         }
         if (m.containsKey("rotation") || m.containsKey("brightness")) {
             String look = saveLook(prefs, get(m, "rotation", String.valueOf(prefs.getInt("rotation", 0))),
                     get(m, "brightness", String.valueOf(prefs.getInt("brightness", -1))));
-            if (look == null) done.add("방향·밝기"); else errors.add(look);
+            if (look == null) done.add("방향·밝기"); else errors.add(UsbConfig.lines(m, "rotation", "brightness") + look);
         }
         if (m.containsKey("as")) {
             try {
@@ -724,9 +827,10 @@ public class MainActivity extends Activity {
                 done.add(min == 0 ? "A/S 연결 잠금" : "A/S 연결 " + min + "분");
                 if (!Remote.canAdb(this)) errors.add("A/S 연결 권한 없음(install-board-app.bat 필요)");
             } catch (NumberFormatException e) {
-                errors.add("as 는 0~" + Remote.MAX_ADB_MINUTES + "(분)입니다");
+                errors.add(UsbConfig.lines(m, "as") + "as 는 0~" + Remote.MAX_ADB_MINUTES + "(분)입니다");
             }
         }
+        if (m.containsKey(UsbConfig.BAD)) errors.add("모르는 줄 " + m.get(UsbConfig.BAD));
         String msg = (done.isEmpty() ? "바뀐 것 없음" : TextUtils.join(", ", done) + " 적용")
                 + (errors.isEmpty() ? "" : " / 틀린 곳: " + TextUtils.join(", ", errors));
         prefs.edit().putString("usbResult", msg).apply();

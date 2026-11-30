@@ -35,6 +35,29 @@ final class UsbConfig {
 
     private UsbConfig() {}
 
+    /** 폴더 맨 위의 menuboard.txt. 윈도에서 확장자를 숨긴 채 이름을 붙여 생긴 menuboard.txt.txt 도 받는다(M-25). */
+    private static File inDir(File dir) {
+        File f = new File(dir, FILE);
+        if (f.isFile()) return f;
+        f = new File(dir, FILE + ".txt");
+        return f.isFile() ? f : null;
+    }
+
+    /** 아는 설정 이름. 그 밖의 이름은 틀린 줄로 알린다. */
+    static final java.util.List<String> KEYS = java.util.Arrays.asList("server", "screen", "zoom", "rotation", "brightness", "as", "restart");
+    /** read()가 돌려주는 값에 섞어 넣는 표시. 파일의 키는 '#'으로 시작할 수 없다(# 뒤는 설명). */
+    static final String LINE = "#line:", BAD = "#bad";
+
+    /** 이 키들이 적힌 줄 번호. 예: "3·4줄". 없으면 "". */
+    static String lines(Map<String, String> m, String... keys) {
+        StringBuilder sb = new StringBuilder();
+        for (String k : keys) {
+            String n = m.get(LINE + k);
+            if (n != null) sb.append(sb.length() > 0 ? "·" : "").append(n);
+        }
+        return sb.length() > 0 ? sb + "줄 " : "";
+    }
+
     /** 꽂힌 USB에서 menuboard.txt 를 찾는다. 없으면 null. */
     static File find(Context c) {
         if (Build.VERSION.SDK_INT < 30) return findLegacy();
@@ -44,8 +67,8 @@ final class UsbConfig {
             if (!v.isRemovable() || !Environment.MEDIA_MOUNTED.equals(v.getState())) continue;
             File dir = v.getDirectory();
             if (dir == null) continue;
-            File f = new File(dir, FILE);
-            if (f.isFile()) return f;
+            File f = inDir(dir);
+            if (f != null) return f;
         }
         return null;
     }
@@ -73,7 +96,8 @@ final class UsbConfig {
         for (File k : kids) {
             if (depth == 0 && java.util.Arrays.asList(SKIP).contains(k.getName())) continue;
             if (!k.isDirectory()) continue;
-            File f = new File(k, FILE);
+            File f = inDir(k);
+            if (f == null) f = new File(k, FILE);
             if (f.isFile() && removable(k)) return f;
             if (depth < 2) {
                 File deeper = search(k, depth + 1);
@@ -111,13 +135,24 @@ final class UsbConfig {
         String text = new String(buf, StandardCharsets.UTF_8);
         if (text.startsWith("﻿")) text = text.substring(1); // 메모장이 붙이는 BOM
         Map<String, String> m = new LinkedHashMap<>();
-        for (String line : text.split("\r?\n")) {
+        java.util.List<String> bad = new java.util.ArrayList<>();
+        String[] all = text.split("\r?\n");
+        for (int i = 0; i < all.length; i++) {
+            String line = all[i];
             int hash = line.indexOf('#');
             if (hash >= 0) line = line.substring(0, hash);
+            if (line.trim().isEmpty()) continue;
             int eq = line.indexOf('=');
-            if (eq <= 0) continue;
-            m.put(line.substring(0, eq).trim().toLowerCase(), line.substring(eq + 1).trim());
+            String key = eq > 0 ? line.substring(0, eq).trim().toLowerCase() : "";
+            if (eq <= 0 || !KEYS.contains(key)) {
+                // 틀린 줄은 줄 번호와 함께 알린다(M-25). 예: "3줄(scren)"
+                bad.add((i + 1) + "줄(" + (eq <= 0 ? "= 없음" : key) + ")");
+                continue;
+            }
+            m.put(key, line.substring(eq + 1).trim());
+            m.put(LINE + key, String.valueOf(i + 1));
         }
+        if (!bad.isEmpty()) m.put(BAD, android.text.TextUtils.join(", ", bad));
         return m;
     }
 }

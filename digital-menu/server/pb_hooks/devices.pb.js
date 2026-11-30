@@ -28,6 +28,21 @@ routerAdd("POST", "/api/menuboard/devices/register", (e) => {
   return e.json(200, { id: device.id, token: token, store: store.id })
 })
 
+// 서버 주소가 바뀔 때(다시 찾기·원격 주소 변경) TV가 "이 서버가 정말 나를 등록한 매장 서버인가"를 묻는다(점검표 R-7②, R-8).
+// 서버는 토큰 원문을 모르고 해시(token_hash)만 안다. TV는 토큰을 보내지 않고, 서버가 그 해시를 아는지만 증명받는다:
+//   본문 { nonce: TV가 만든 무작위 32~128자(16진수), hint: sha256(sha256(토큰)) 앞 16자 }
+//   응답 { proof: HMAC-SHA256(키 = token_hash, 글 = nonce) 16진수 }
+// 가짜 서버는 token_hash를 모르므로 proof를 만들 수 없다. 모르는 TV면 404. 로그인 없이 된다(증명은 해시를 드러내지 않는다).
+routerAdd("POST", "/api/menuboard/devices/challenge", (e) => {
+  const body = e.requestInfo().body || {}
+  const nonce = String(body.nonce || ""), hint = String(body.hint || "").toLowerCase()
+  if (!/^[0-9a-f]{32,128}$/.test(nonce) || !/^[0-9a-f]{16}$/.test(hint)) throw new BadRequestError("nonce·hint 형식이 틀렸습니다.")
+  const rows = e.app.findRecordsByFilter("devices", "token_hash != ''", "", 2000, 0)
+  const mine = rows.find((d) => $security.sha256(d.getString("token_hash")).slice(0, 16) === hint)
+  if (!mine) throw new NotFoundError("이 서버는 이 TV를 모릅니다.")
+  return e.json(200, { proof: $security.hs256(nonce, mine.getString("token_hash")) })
+})
+
 // 15초마다: 지금 설정을 알리고, 바뀐 설정·재시작·캡처·ADB 지시를 받는다.
 // 본문: { "version": "1.2", "model": "...", "reported": { server, screen, zoom, rotation, brightness, adb, canAdb, rev, usb, width, height } }
 routerAdd("POST", "/api/menuboard/devices/report", (e) => {
