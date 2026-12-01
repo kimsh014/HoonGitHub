@@ -409,7 +409,10 @@
     return list('devices', "store='" + storeId + "'", 'name').then(function (rows) {
       return rows.map(function (d) {
         var screen = (d.reported && d.reported.screen) || (d.desired && d.desired.screen) || null
-        return { id: d.id, name: d.name || '', screen: screen, lastSeen: d.last_seen || 0 }
+        // 방향: 보낸 설정이 아직 반영 전이면 보낸 값을 쓴다(미리보기를 그 TV 방향으로 연다, B-52)
+        var r = d.reported || {}, want = d.desired || {}
+        var rotation = want.rotation != null && (d.rev || 0) > (r.rev || 0) ? want.rotation : (r.rotation != null ? r.rotation : (want.rotation || 0))
+        return { id: d.id, name: d.name || '', screen: screen, rotation: +rotation || 0, lastSeen: d.last_seen || 0 }
       })
     })
   }

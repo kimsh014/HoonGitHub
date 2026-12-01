@@ -96,9 +96,33 @@ function ago(sec) {
   return Math.floor(s / 3600) + '시간 전'
 }
 
+var screens = null // 이 매장 화면 구성 [{ no, type, callBand }]. 못 읽으면 null(경고를 건너뛴다)
+var allDevices = []
 function load() {
   if (editing) return Promise.resolve()
-  return call('GET', '/api/collections/devices/records?sort=name&perPage=100').then(function (res) { draw(res.items) })
+  return call('GET', '/api/collections/devices/records?sort=name&perPage=100').then(function (res) {
+    // TV가 붙은 매장의 화면 구성. 매장이 여럿 섞여 있으면 경고를 건너뛴다
+    var store = res.items.length && res.items.every(function (x) { return x.store === res.items[0].store }) ? res.items[0].store : null
+    if (!store) screens = null
+    var board = store ? api.getBoard(store).then(function (b) { screens = b.screens }, function () { screens = null }) : null
+    return Promise.resolve(board).then(function () { allDevices = res.items; draw(res.items) })
+  })
+}
+function tvScreen(d) { var r = d.reported || {}, want = d.desired || {}; return want.screen || r.screen || null }
+function hasScreen(no) { return screens.some(function (s) { return s.no === no }) }
+// 이 TV의 화면 번호를 no로 바꾸면 손님에게 문제가 되는 점(M-48). 없으면 빈 배열
+function screenProblems(d, no) {
+  if (!screens) return []
+  var out = []
+  if (!hasScreen(no)) out.push(no + '번 화면이 없습니다. 이 TV에는 메뉴 대신 매장 이름만 나옵니다. 메뉴판 수정 화면의 화면 구성에서 먼저 만들어 주세요.')
+  var calls = screens.filter(function (s) { return s.type === 'calls' || s.callBand })
+  if (calls.length) {
+    var shown = allDevices.map(function (x) { return x.id === d.id ? no : tvScreen(x) })
+    if (!calls.some(function (s) { return shown.indexOf(s.no) >= 0 })) {
+      out.push('이렇게 바꾸면 번호를 보여 주는 화면(' + calls.map(function (s) { return s.no }).join('·') + '번)을 띄운 TV가 없어 번호를 불러도 손님이 못 봅니다.')
+    }
+  }
+  return out
 }
 
 function draw(devices) {
@@ -129,6 +153,8 @@ function card(d) {
   if (r.starts > 1) box.appendChild(el('div', '오늘 ' + r.starts + '번 켜짐' + (r.upSeconds != null ? ' · 마지막으로 켜진 때 ' + ago(d.last_seen - r.upSeconds) : '') +
     (r.starts >= 4 ? ' — 자꾸 다시 켜집니다. 전원 어댑터·플러그를 확인하고, 계속되면 A/S에 알려 주세요' : ''), r.starts >= 4 ? 'off' : 'muted'))
   if (r.note) box.appendChild(el('div', '알림: ' + r.note, 'off'))
+  var cur = tvScreen(d)
+  if (screens && cur != null && !hasScreen(cur)) box.appendChild(el('div', cur + '번 화면이 없어 이 TV에는 매장 이름만 나옵니다. 화면 번호를 바꾸거나 메뉴판 수정 화면에서 화면을 만들어 주세요.', 'off'))
   if (r.usb) box.appendChild(el('div', 'USB 설정 파일: ' + r.usb, 'muted'))
 
   // 설정
@@ -159,6 +185,10 @@ function card(d) {
   save.onclick = function () {
     editing = false
     var body = { name: name.value.trim(), screen: +screen.value, zoom: +zoom.value, rotation: +rotation.value, brightness: +bright.value }
+    if (body.screen !== cur) {
+      var problems = screenProblems(d, body.screen)
+      if (problems.length && !confirm(problems.join('\n') + '\n\n그래도 보낼까요?')) return say('설정을 보내지 않았습니다.')
+    }
     if (server.value.trim() && server.value.trim() !== r.server) {
       if (!confirm('서버 주소를 ' + server.value.trim() + ' 로 바꿀까요?\nTV가 새 주소에 붙지 못하거나, 새 서버가 이 TV를 모르면(다른 POS기·백업 없이 새로 설치한 서버) 바꾸지 않고 그대로 둡니다.\n그때는 새 POS기에 백업을 복원하거나 USB 설정 파일을 쓰세요.')) return
       body.server = server.value.trim()

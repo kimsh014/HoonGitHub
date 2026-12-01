@@ -626,6 +626,8 @@ public class MainActivity extends Activity {
         dim.setAlpha(b < 0 ? 0f : (100 - b) / 100f * 0.9f);
     }
 
+    static boolean isPortrait(int rot) { return rot == 90 || rot == 270; }
+
     static String saveLook(SharedPreferences p, String rotation, String brightness) {
         int r, b;
         try {
@@ -707,12 +709,15 @@ public class MainActivity extends Activity {
         prefs.edit().putInt("appliedRev", rev).putString("note", "").commit();
         String screen = String.valueOf(d.optInt("screen", prefs.getInt("screen", 1)));
         String zoom = String.valueOf(d.optInt("zoom", prefs.getInt("zoom", 100)));
+        int oldRot = prefs.getInt("rotation", 0);
         boolean reload = !screen.equals(String.valueOf(prefs.getInt("screen", 1)))
                 || !zoom.equals(String.valueOf(prefs.getInt("zoom", 100)));
         String err = save(prefs, server, screen, zoom);
         String look = saveLook(prefs, String.valueOf(d.optInt("rotation", prefs.getInt("rotation", 0))),
                 String.valueOf(d.optInt("brightness", prefs.getInt("brightness", -1))));
         if (err != null || look != null) prefs.edit().putString("note", err != null ? err : look).apply();
+        // B-53: 방향만 바꿔도 격자·번호 띠를 세로/가로 기준으로 다시 그려야 한다(WebView만 돌면 가로 배치가 남음)
+        if (isPortrait(oldRot) != isPortrait(prefs.getInt("rotation", 0))) reload = true;
         applyLook();
         Log.i(TAG, "원격 설정 적용 (" + rev + ")");
         String next = d.optString("server", "");

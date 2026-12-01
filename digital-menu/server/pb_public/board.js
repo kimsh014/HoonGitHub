@@ -89,6 +89,21 @@
     })
   }
 
+  // B-53: 보드 앱이 방향만 바꾸면 WebView 크기만 바뀐다. 세로/가로가 뒤집히면 받은 데이터로 다시 그린다.
+  var wasPortrait = window.innerHeight > window.innerWidth
+  var flipTimer = null
+  if (window.addEventListener) window.addEventListener('resize', function () {
+    clearTimeout(flipTimer)
+    flipTimer = setTimeout(function () {
+      var now = window.innerHeight > window.innerWidth
+      if (now === wasPortrait) return
+      wasPortrait = now
+      if (!lastBoard || !shown) return
+      renderBoard(lastBoard, screenNo)
+      if (window.MenuBoardHost) afterImages(function () { window.MenuBoardHost.rendered() })
+    }, 300)
+  })
+
   api.onBoardChange(function () { schedule(CHANGE_DELAY_MS) })
   refresh()
 })()

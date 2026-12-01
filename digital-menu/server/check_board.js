@@ -1,7 +1,7 @@
 // pb_public/board.js의 갱신 흐름을 서버·브라우저 없이 검사한다. 사용: node check_board.js
 // 확인하는 것: 매장 번호 없는 주소, zoom 배율, 처음 실패하면 15초 뒤 재시도, 받으면 그리고 MenuBoardHost.rendered(),
 // 화면의 사진이 다 뜬 뒤(최대 10초)에 rendered(), 같은 데이터면 다시 안 그리기, 변경 알림이 몰려와도 0.3초 뒤 한 번만 다시 받기, 받는 중에 온 알림도 놓치지 않기,
-// 끊기면 마지막 화면 유지, 1분 넘게 끊기면 호출 번호 숨기기.
+// 끊기면 마지막 화면 유지, 1분 넘게 끊기면 호출 번호 숨기기, 가로↔세로가 바뀌면 다시 그리기(B-53).
 const assert = require('assert')
 
 let answer // 다음 getBoard가 돌려줄 것 (Error면 실패, 함수면 그 함수가 끝낼 때까지 대기)
@@ -20,6 +20,10 @@ const fakeImg = (complete = false) => ({
 })
 
 global.window = global
+let onResize // board.js가 건 resize 처리
+global.innerWidth = 1920
+global.innerHeight = 1080
+global.addEventListener = (type, fn) => { if (type === 'resize') onResize = fn }
 global.location = { search: '?screen=2&refresh=60&zoom=120' }
 global.console = { ...console, error() {} }
 global.document = {
@@ -139,7 +143,20 @@ async function main() {
   } finally {
     Date.now = realNow
   }
-  console.log('OK: 매장 번호 없는 주소, zoom, 변경 알림으로 바로 다시 받기, 사진이 뜬 뒤(최대 10초) MenuBoardHost.rendered, 끊겼을 때 마지막 화면 유지, 1분 넘게 끊기면 호출 번호 숨기기가 맞습니다.')
+
+  // B-53: 보드 앱이 방향만 바꾸면(가로↔세로) 받은 데이터로 다시 그린다. 크기만 조금 바뀌면 다시 그리지 않는다
+  const drawn = rendered.length
+  global.innerWidth = 1900
+  onResize()
+  await fire(undefined, 300)
+  assert.strictEqual(rendered.length, drawn)
+  global.innerWidth = 1080
+  global.innerHeight = 1920
+  onResize()
+  onResize() // 몰려와도 한 번만
+  await fire(undefined, 300)
+  assert.deepStrictEqual([rendered.length, rendered.at(-1)], [drawn + 1, [7, 2]])
+  console.log('OK: 매장 번호 없는 주소, zoom, 변경 알림으로 바로 다시 받기, 사진이 뜬 뒤(최대 10초) MenuBoardHost.rendered, 끊겼을 때 마지막 화면 유지, 1분 넘게 끊기면 호출 번호 숨기기, 방향이 바뀌면 다시 그리기(B-53)가 맞습니다.')
 }
 
 main().catch((e) => { process.stderr.write(String(e.stack || e) + '\n'); process.exit(1) })

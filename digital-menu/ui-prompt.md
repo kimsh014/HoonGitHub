@@ -93,7 +93,7 @@ B. 수정 화면 일곱 개 (매장 POS의 큰 화면과 폰 화면 모두에서
 - callNumber(storeId, number) : 번호(1~9999)를 부른다. 이미 부른 번호면 맨 앞으로 옮긴다.
   가맹점 계정도 부를 수 있다. 매장마다 최근 30개만 남고 나머지는 서버가 지운다.
 - clearCalls(storeId, number) : 부른 번호 하나를 지운다. number를 빼면 그 매장 번호를 모두 지운다.
-- listDevices(storeId) : 이 매장에 붙은 TV 목록 [{ id, name, screen, lastSeen }]. screen은 그 TV가 띄운 화면 번호(모르면 null).
+- listDevices(storeId) : 이 매장에 붙은 TV 목록 [{ id, name, screen, rotation, lastSeen }]. screen은 그 TV가 띄운 화면 번호(모르면 null). rotation은 그 TV의 방향(0·90·180·270, 90·270이 세로, 보낸 설정이 아직 반영 전이면 보낸 값). 미리보기를 그 TV 방향으로 여는 데 쓴다(B-52).
   lastSeen은 TV가 마지막으로 보고한 시각(유닉스 초, 0이면 아직 없음). TV는 15초마다 보고하므로 90초 넘게 소식이 없으면 끊긴 것이다.
   로그인한 매장 계정만 읽을 수 있다. 수정 화면이 "이 화면을 띄운 TV"와 "TV 2가 12:31부터 끊김"을 알려 주는 데 쓴다(못 읽으면 일반 문구로).
 - health() : 서버 상태 { ok: true, behindSeconds }. 로그인 없이 된다. 수정 화면이 15초마다 불러, 실패(err.network)하면

@@ -468,7 +468,27 @@ function placement(draft) {
     if (pos >= screenMax(s)) r.over.push({ screen: s, pos: pos + 1 })
     else r.shown.push(s)
   })
+  r.items = items
   return r
+}
+// TV가 한 대뿐인 매장(가로 TV 1대). 화면을 더 만들어도 그 TV는 한 화면만 띄우므로 고치는 방법이 다르다(M-38)
+function oneTv() { return !!devices && devices.length <= 1 }
+// 이 화면에서 개수를 넘어 통째로 빠지는 구역 이름. 구역 순서대로 칸을 채우므로 뒤쪽 구역이 통째로 빠진다
+function droppedSections(screen, items) {
+  var order = screenOrder(screen, items), first = {}, rest = {}
+  order.forEach(function (m, i) { if (i < screenMax(screen)) first[m.sectionId] = true; else rest[m.sectionId] = true })
+  return board.sections.filter(function (sec) { return rest[sec.id] && !first[sec.id] }).map(function (sec) { return sec.name })
+}
+function overFix(over, items) {
+  var lost = over.map(function (o) {
+    var d = droppedSections(o.screen, items)
+    return d.length ? o.screen.no + '번 화면에서 ' + d.join('·') + ' 구역이 통째로 빠집니다.' : ''
+  }).filter(Boolean)
+  var grid = over.some(function (o) { return o.screen.type === 'grid' })
+  var fix = oneTv()
+    ? 'TV가 한 대라 화면을 더 만들어도 나오지 않습니다. 순서를 앞으로 당기거나' + (grid ? ', 사진 격자 화면을 목록형(' + MAX_ROWS + '줄)으로 바꾸거나' : '') + ', 화면에 넣은 메뉴를 줄여 주세요.'
+    : '순서를 앞으로 당기거나 화면을 하나 더 만들어 구역을 나눠 주세요.'
+  return lost.concat([fix]).join(' ')
 }
 function overText(over) {
   return over.map(function (o) {
@@ -481,7 +501,7 @@ function whereShown(draft) {
   var on = screensWith(draft.sectionId)
   if (!on.length) return '이 구역은 어느 화면에도 없어 TV에 나오지 않습니다. 화면 구성에서 구역을 넣어 주세요.'
   var p = placement(draft)
-  var tail = p.over.length ? ' ' + overText(p.over) + ' 순서를 앞으로 당기거나 화면을 하나 더 만들어 구역을 나눠 주세요.' : ''
+  var tail = p.over.length ? ' ' + overText(p.over) + ' ' + overFix(p.over, p.items) : ''
   if (!p.shown.length && !p.over.length) return '사진이 없어 TV에 나오지 않습니다. ' + nos(p.noPhoto) + '번은 사진 격자 화면이라 사진 있는 메뉴만 나옵니다. 사진을 넣어 주세요.'
   if (!p.shown.length) return 'TV에 나오지 않습니다.' + tail
   return '이 메뉴는 TV ' + nos(p.shown) + '번 화면에 나옵니다.' +
@@ -666,20 +686,25 @@ function drawScreens() {
     var promoImage = photoPicker(s.imageUrl, '이미지 지우기', FULL_SIDE)
     var menuPart = el('span', {}, board.sections.map(function (sec, i) { return el('label', {}, [checks[i], sec.name]) }))
     var promoPart = el('span', { className: 'photo' }, [line1, line2, promoImage.node])
+    // 메뉴 화면을 홍보·번호 전용으로 바꾸면 그 화면의 메뉴가 TV에서 사라진다(M-49)
+    var gone = el('span', { className: 'warn', hidden: true })
     function show() {
       menuPart.hidden = type.value === 'promo' || type.value === 'calls'
       promoPart.hidden = type.value !== 'promo'
       bandPart.hidden = type.value === 'calls'
+      var n = menuCount(s)
+      gone.hidden = !(n && type.value !== s.type && (type.value === 'promo' || type.value === 'calls'))
+      gone.textContent = '이 화면에 나오던 메뉴 ' + n + '개가 TV에서 사라집니다.'
     }
     type.onchange = show
     show()
     var tvs = s.no != null && board.screens.some(function (x) { return x.no === s.no }) ? tvsOn(s.no) : null
-    var line = el('div', { className: 'row' }, ['화면', no, type, menuPart, promoPart, bandPart,
+    var line = el('div', { className: 'row' }, ['화면', no, type, menuPart, promoPart, gone, bandPart,
       tvs && el('span', { className: 'note', textContent: tvs.length ? '띄운 TV: ' + tvs.join(', ') : '띄운 TV 없음' }),
       button('미리보기', function () {
         var n = num(no)
         if (!(n >= 1)) return say('화면 번호를 넣어 주세요.')
-        openPreview(n)
+        openPreview(n, true)
       }),
       button('빼기', function () { rows.splice(rows.indexOf(read), 1); line.parentNode.removeChild(line) })])
     function read() {
@@ -730,6 +755,8 @@ function drawScreens() {
     run(undoBtn, function () { return api.saveScreens(me.storeId, back) }, '화면 구성을 되돌렸습니다.', '되돌리는 중…')
       .then(function (ok) { if (ok) { undo = null; drawScreens() } })
   })
+  var off = callsOffTv(board.screens)
+  if (off) lost.push(el('p', { className: 'warn', textContent: off }))
   fill($('screens'), lost.concat([list,
     button('화면 더하기', function () {
       var next = 1
@@ -737,6 +764,23 @@ function drawScreens() {
       list.appendChild(row({ no: next, type: 'grid' }))
     }),
     save, undoBtn]))
+}
+
+function showsCalls(s) { return s.type === 'calls' || !!s.callBand }
+// 메뉴 화면(격자·목록)에 지금 나오는 메뉴 수. 메뉴 화면이 아니면 0
+function menuCount(s) {
+  if (s.type !== 'grid' && s.type !== 'list') return 0
+  return Math.min(screenOrder(s, plainItems()).length, screenMax(s))
+}
+// TV에 실제로 띄운 화면 중에 번호를 보여 주는 화면이 없으면 알릴 문구(M-48). TV 목록을 모르거나 괜찮으면 null
+function callsOffTv(screens) {
+  var tvNos = {}
+  ;(devices || []).forEach(function (d) { if (d.screen != null) tvNos[d.screen] = true })
+  if (!Object.keys(tvNos).length) return null
+  var calls = screens.filter(showsCalls)
+  if (!calls.length || calls.some(function (s) { return tvNos[s.no] })) return null
+  return '번호를 보여 주는 화면(' + nos(calls) + '번)을 띄운 TV가 없습니다. TV에 나오는 ' + Object.keys(tvNos).join('·') +
+    '번 화면에는 번호가 나오지 않아 번호를 불러도 손님이 못 봅니다. 그 화면에 번호 띠를 켜거나 TV 관리 화면에서 화면 번호를 바꿔 주세요.'
 }
 
 // 화면 구성을 저장하기 전에 물을 것들(M-37). screens는 지금 입력한 화면들, seen은 그 번호들.
@@ -750,9 +794,20 @@ function screenWarnings(screens, seen) {
     else text.push(s.no + '번 화면을 지우면 이 화면을 띄운 TV(' + tvs.join(', ') + ')에는 메뉴 대신 매장 이름만 나옵니다.')
   })
   // 번호를 보여 주는 화면(번호 전용·번호 띠)이 하나도 없다
-  if (screens.length && !screens.some(function (s) { return s.type === 'calls' || (s.type !== 'calls' && s.callBand) })) {
+  if (screens.length && !screens.some(showsCalls)) {
     text.push('번호를 보여 주는 화면(번호 전용 화면이나 번호 띠)이 하나도 없습니다. 번호를 불러도 TV에 나오지 않습니다.')
+  } else {
+    var off = callsOffTv(screens) // 번호 화면은 있는데 TV에 띄운 화면이 아니다(M-48)
+    if (off) text.push(off)
   }
+  // 메뉴 화면을 홍보·번호 전용으로 바꾸면 그 화면의 메뉴가 사라진다(M-49)
+  board.screens.forEach(function (o) {
+    var now = screens.filter(function (s) { return s.no === o.no })[0]
+    var n = menuCount(o)
+    if (now && n && (now.type === 'promo' || now.type === 'calls')) {
+      text.push(o.no + '번 화면을 ' + (now.type === 'promo' ? '홍보' : '번호 전용') + ' 화면으로 바꾸면 이 화면에 나오던 메뉴 ' + n + '개가 TV에서 사라집니다.')
+    }
+  })
   // 나올 메뉴가 없는 메뉴 화면
   var items = plainItems()
   screens.forEach(function (s) {
@@ -788,10 +843,18 @@ function keepForUndo(screens) {
 // ── TV 미리보기 ──
 // 메뉴판 화면(/?screen=N)을 TV 크기(1920×1080)로 그린 뒤 화면에 맞게 줄여 보여 준다.
 var preview = { no: 0, portrait: false }
-function openPreview(no) {
+// 이 화면을 띄운 TV의 방향(B-52). 세로로 건 TV(90·270)면 true, 가로면 false, 띄운 TV를 모르면 null
+function tvPortrait(no) {
+  var on = (devices || []).filter(function (d) { return d.screen === no })
+  if (!on.length) return null
+  return on[0].rotation === 90 || on[0].rotation === 270
+}
+function openPreview(no, fromTv) {
   preview.no = no
+  var tv = fromTv ? tvPortrait(no) : null
+  if (tv != null) preview.portrait = tv
   var url = './?screen=' + no
-  $('pvTitle').textContent = no + '번 화면 미리보기'
+  $('pvTitle').textContent = no + '번 화면 미리보기' + (tv == null ? '' : tv ? ' (이 화면을 띄운 세로 TV 기준)' : ' (이 화면을 띄운 가로 TV 기준)')
   $('pvOpen').href = url
   fill($('pvFrame'), [el('iframe', { src: url, title: no + '번 화면 미리보기' })])
   $('preview').hidden = false
