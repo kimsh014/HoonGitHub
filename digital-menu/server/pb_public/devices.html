@@ -99,19 +99,21 @@ function ago(sec) {
 var screens = null // 이 매장 화면 구성 [{ no, type, callBand }]. 못 읽으면 null(경고를 건너뛴다)
 var allDevices = []
 var clockGap = 0 // 서버 시계 - 이 기기 시계(초)
+var clockMeasured = false
 var TV_DOWN_SECONDS = 90, TV_FORGET_SECONDS = 24 * 3600 // 메뉴판 수정 화면과 같은 기준
 function serverNow() { return Date.now() / 1000 + clockGap }
 function load() {
   if (editing) return Promise.resolve()
   // 서버(POS기) 시계와 이 기기 시계 차이(M-53). last_seen은 서버 시계라 폰 시계가 어긋나도 끊김을 맞게 센다
-  api.health().then(function (h) { if (typeof h.now === 'number') clockGap = (h.now - Date.now()) / 1000 }, function () {})
-  return call('GET', '/api/collections/devices/records?sort=name&perPage=100').then(function (res) {
+  // 처음 열 때는 시계 차이를 먼저 재고 그린다(폰 시계가 어긋나도 켜진 TV가 잠깐 끊김으로 보이지 않게)
+  var clock = api.health().then(function (h) { if (typeof h.now === 'number') clockGap = (h.now - Date.now()) / 1000 }, function () {})
+  return (clockMeasured ? Promise.resolve() : clock.then(function () { clockMeasured = true })).then(function () { return call('GET', '/api/collections/devices/records?sort=name&perPage=100').then(function (res) {
     // TV가 붙은 매장의 화면 구성. 매장이 여럿 섞여 있으면 경고를 건너뛴다
     var store = res.items.length && res.items.every(function (x) { return x.store === res.items[0].store }) ? res.items[0].store : null
     if (!store) screens = null
     var board = store ? api.getBoard(store).then(function (b) { screens = b.screens }, function () { screens = null }) : null
     return Promise.resolve(board).then(function () { allDevices = res.items; draw(res.items) })
-  })
+  }) })
 }
 // 이 TV가 띄우는(띄울) 화면 번호. 보낸 설정이 아직 반영 전이면 보낸 값(메뉴판 수정 화면의 listDevices와 같은 기준)
 function tvScreen(d) {

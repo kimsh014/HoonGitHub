@@ -743,6 +743,7 @@ function drawScreens() {
     var hidden = callsHidden(screens)
     if (hidden && !allowHidden.checked) {
       allowPart.hidden = false
+      allowPart.scrollIntoView && allowPart.scrollIntoView({ block: 'center' })
       return say(hidden + ' 그래도 저장하려면 [번호가 TV에 안 나와도 저장]에 표시하세요.')
     }
     // 손님 앞 화면이 크게 바뀌는 경우는 한 번 더 묻는다(M-37)
@@ -755,7 +756,7 @@ function drawScreens() {
       // 이 화면을 연 뒤 다른 폰·POS기에서 화면 구성을 바꿨으면 덮어쓰지 않는다(M-51)
       return api.getBoard(me.storeId).then(function (now) {
         if (screensSig(now.screens) !== screensSig(before)) {
-          var e = new Error('이 화면을 연 뒤 다른 기기에서 화면 구성을 바꿨습니다(지금 서버: ' + (nos(now.screens) || '화면 없음') + '번 화면). ' +
+          var e = new Error('이 화면을 연 뒤 다른 기기에서 화면 구성을 바꿨습니다(지금 서버: ' + (now.screens.length ? nos(now.screens) + '번 화면' : '화면 없음') + '). ' +
             '덮어쓰지 않으려고 저장하지 않았습니다. 새로 고침해서 바뀐 구성을 본 뒤 다시 고쳐 주세요.')
           throw e
         }
@@ -766,7 +767,7 @@ function drawScreens() {
           return out
         }))
       })
-    }, '화면 구성을 저장했습니다.')
+    }, '화면 구성을 저장했습니다.').then(function (ok) { if (!ok) allowHidden.checked = false })
   })
   var allowHidden = el('input', { type: 'checkbox' })
   var allowPart = el('label', { className: 'warn', hidden: true }, [allowHidden, '번호가 TV에 안 나와도 저장'])
@@ -780,18 +781,25 @@ function drawScreens() {
   var undoBtn = undo && button('방금 바꾼 화면 구성 되돌리기', function () {
     if (!confirm('화면 구성을 저장하기 전으로 되돌릴까요?')) return
     var back = undo
-    run(undoBtn, function () { return api.saveScreens(me.storeId, back) }, '화면 구성을 되돌렸습니다.', '되돌리는 중…')
+    run(undoBtn, function () {
+      // 그사이 다른 기기에서 바꿨으면 되돌리지 않는다(M-51)
+      return api.getBoard(me.storeId).then(function (now) {
+        if (screensSig(now.screens) !== screensSig(board.screens)) throw new Error('다른 기기에서 화면 구성을 또 바꿔서 되돌리지 않았습니다. 새로 고침해서 지금 구성을 본 뒤 고쳐 주세요.')
+        return api.saveScreens(me.storeId, back)
+      })
+    }, '화면 구성을 되돌렸습니다.', '되돌리는 중…')
       .then(function (ok) { if (ok) { undo = null; drawScreens() } })
   })
   var off = callsOffTv(board.screens)
   if (off) lost.unshift(el('p', { className: 'warn', textContent: off.text })) // 번호 안 나옴은 맨 앞에(M-52)
-  fill($('screens'), lost.concat([list,
+  // 체크 상자는 저장 버튼에서 떨어진 맨 위에 둔다(두 번 누름으로 저절로 체크되지 않게, M-54)
+  fill($('screens'), lost.concat([allowPart, list,
     button('화면 더하기', function () {
       var next = 1
       rows.forEach(function (r) { var n = r().no; if (n >= next) next = n + 1 })
       list.appendChild(row({ no: next, type: 'grid' }))
     }),
-    allowPart, save, undoBtn]))
+    save, undoBtn]))
 }
 
 function showsCalls(s) { return s.type === 'calls' || !!s.callBand }
