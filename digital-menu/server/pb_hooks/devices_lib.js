@@ -120,20 +120,55 @@ function orders(device) {
   }
 }
 
-// TV 설정을 바꾼 때·기기와 바꾸기 전 설정을 남긴다(B-58). before = { name, desired }
-function logConfig(e, device, before, undo) {
+// TV가 설정을 따로 받지 않았을 때 쓰는 값. 되돌릴 때 직전 설정에 없던 칸을 이 값으로 채운다.
+const DESIRED_DEFAULTS = { screen: 1, zoom: 100, rotation: 0, brightness: -1 }
+
+// 되돌릴 설정: 직전 설정 + 지금 설정에만 있는 칸은 기본값. 서버 주소는 되돌리지 않는다
+// (TV는 새 서버에 실제로 붙어 본 뒤에만 옮기고, A/S가 POS기를 바꾼 뒤 옛 주소로 돌리는 실수를 막는다).
+// 직전 설정에 없던 칸은 바꾸기 전에 TV가 알려 온 실제 값(TV 설정 화면·USB로 맞춘 값), 그것도 없으면 기본값으로 채운다.
+function restoreDesired(prev, current, reported) {
+  const d = Object.assign({}, prev || {})
+  const cur = current || {}
+  const rep = reported || {}
+  for (const k in DESIRED_DEFAULTS) {
+    if (d[k] !== undefined || cur[k] === undefined) continue
+    d[k] = rep[k] !== undefined && rep[k] !== null ? rep[k] : DESIRED_DEFAULTS[k]
+  }
+  if (cur.server !== undefined) d.server = cur.server
+  else delete d.server
+  return d
+}
+
+function who(e) {
   const safety = require(`${__hooks}/safety_lib.js`)
-  device.set("config_log", {
+  return {
     at: now(),
-    by: safety.deviceName(e.request.header.get("User-Agent")),
+    by: safety.deviceName(e.request.header.get("User-Agent")), // 보내는 쪽이 꾸밀 수 있음: 단서일 뿐 증거가 아님
     ip: String(e.realIP() || ""),
     admin: e.hasSuperuserAuth(), // A/S 관리자 로그인으로 바꿈
-    undo: !!undo,
-    prev: { name: before.name, desired: before.desired },
-  })
+  }
+}
+
+// TV 설정을 바꾼 때·기기와 바꾸기 전 설정을 남긴다(B-58). before = { name, desired }
+function logConfig(e, device, before, undo) {
+  const old = JSON.parse(device.getString("config_log") || "null") || {}
+  // 바꾸기 전에 TV가 알려 온 실제 값도 함께 남긴다(되돌릴 때 직전 설정에 없던 칸을 이 값으로)
+  const rep = JSON.parse(device.getString("reported") || "null") || {}
+  const seen = {}
+  for (const k in DESIRED_DEFAULTS) if (rep[k] !== undefined && rep[k] !== null) seen[k] = rep[k]
+  const log = Object.assign(who(e), { undo: !!undo, prev: { name: before.name, desired: before.desired, reported: seen } })
+  if (old.restart) log.restart = old.restart
+  device.set("config_log", log)
+}
+
+// 다시 켜기도 언제·어느 기기에서 눌렀는지 남긴다(B-58). 설정 기록은 그대로 둔다.
+function logRestart(e, device) {
+  const log = JSON.parse(device.getString("config_log") || "null") || {}
+  log.restart = who(e)
+  device.set("config_log", log)
 }
 
 module.exports = {
   MAX_DEVICES, MAX_SHOT, MAX_ADB_MINUTES, now, deviceByToken, ownDevice, storeForRegister, str, cleanReported, cleanDesired, orders,
-  logConfig,
+  logConfig, logRestart, restoreDesired, DESIRED_DEFAULTS,
 }

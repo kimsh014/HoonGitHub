@@ -26,7 +26,7 @@ label{display:inline-flex;align-items:center;gap:.25rem}
 img{height:3rem;vertical-align:middle}
 .won{color:#555;min-width:5rem}
 .note{color:#555;font-size:.85em}
-[data-dirty]{background:#fff6c8}
+[data-dirty]{background:#fff3e0;outline:3px solid #f08c00;outline-offset:-3px}
 .warn{background:#fee;border-left:4px solid #c00;padding:.5rem;margin:.25rem 0}
 .tag{background:#eef;border-radius:.3rem;padding:0 .4rem;font-size:.85em}
 .tag.off{background:#fdd}
@@ -268,8 +268,15 @@ function showDirtyCount() {
   var n = dirtyCount(), note = $('dirtyNote')
   if (!note) return
   note.hidden = !n
-  note.textContent = '저장 안 한 줄 ' + n + '개가 있습니다. 노란 줄마다 [저장]을 눌러 주세요.'
+  note.textContent = '저장 안 한 줄 ' + n + '개가 있습니다. 주황 테두리 줄마다 [저장]을, 화면 구성은 [화면 구성 저장]을 눌러 주세요.'
 }
+// 저장 안 한 줄이 있는데 화면을 닫거나 새로고침하면 묻는다(M-23). 로그인 끝남·전원 꺼짐은 막지 못한다
+if (window.addEventListener) window.addEventListener('beforeunload', function (ev) {
+  if (!dirtyCount()) return
+  ev.preventDefault()
+  ev.returnValue = '저장 안 한 줄이 있습니다.'
+  return ev.returnValue
+})
 // 다시 그려도 저장 안 한 줄(data-key가 같은 줄)은 고친 그대로 남긴다(M-23). 화면 구성은 한 묶음이라 고치는 중이면 다시 그리지 않는다
 function keepDirty(drawAll) {
   var kept = {}
