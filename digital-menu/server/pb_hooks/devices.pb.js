@@ -79,14 +79,43 @@ routerAdd("POST", "/api/menuboard/devices/{id}/config", (e) => {
   const lib = require(`${__hooks}/devices_lib.js`)
   const device = lib.ownDevice(e.app, e)
   const body = e.requestInfo().body || {}
+  // 바꾸기 전 설정은 이름을 바꾸기 전에 잡는다(B-58: 이름도 되돌릴 수 있게)
+  const before = { name: device.getString("name"), desired: JSON.parse(device.getString("desired") || "null") }
   if (body.name !== undefined) {
     const name = lib.str(body.name, 50).trim()
     if (!name) throw new BadRequestError("TV 이름을 적어 주세요.")
     device.set("name", name)
   }
-  const desired = lib.cleanDesired(body, JSON.parse(device.getString("desired") || "null"))
+  const desired = lib.cleanDesired(body, before.desired)
+  // 아무것도 안 바뀐 요청은 기록·rev를 건드리지 않는다. 빈 요청으로 앞 기록과 되돌릴 설정을 덮지 못하게(B-58)
+  if (device.getString("name") === before.name && JSON.stringify(desired) === JSON.stringify(before.desired || {})) {
+    return e.json(200, { rev: device.getInt("rev"), desired: desired, unchanged: true })
+  }
   device.set("desired", desired)
   device.set("rev", device.getInt("rev") + 1)
+  lib.logConfig(e, device, before, false)
+  e.app.save(device)
+  return e.json(200, { rev: device.getInt("rev"), desired: desired })
+}, $apis.requireAuth("users", "_superusers"))
+
+// 직전 설정으로 되돌리기(B-58). 마지막 변경 한 번만 되돌린다(되돌린 것을 다시 되돌리면 되돌리기 전으로).
+routerAdd("POST", "/api/menuboard/devices/{id}/config/undo", (e) => {
+  const lib = require(`${__hooks}/devices_lib.js`)
+  const device = lib.ownDevice(e.app, e)
+  const log = JSON.parse(device.getString("config_log") || "null")
+  if (!log || !log.prev) throw new BadRequestError("되돌릴 설정이 없습니다.")
+  // 화면에서 본 기록과 지금 기록이 다르면(그사이 다른 변경·두 번 누름) 거절한다(M-59)
+  const seenAt = (e.requestInfo().body || {}).at
+  if (seenAt !== undefined && seenAt !== null && Number(seenAt) !== log.at) {
+    throw new ApiError(409, "그사이 TV 설정이 다시 바뀌었습니다. 화면을 새로 보고 다시 눌러 주세요.")
+  }
+  const before = { name: device.getString("name"), desired: JSON.parse(device.getString("desired") || "null") }
+  if (log.prev.name) device.set("name", log.prev.name)
+  // TV는 받은 칸만 바꾼다. 직전 설정에 없던 칸은 그때 TV 실제 값(없으면 기본값)으로 채워 보내야 TV가 실제로 돌아온다(B-58)
+  const desired = lib.restoreDesired(log.prev.desired, before.desired, log.prev.reported)
+  device.set("desired", desired)
+  device.set("rev", device.getInt("rev") + 1)
+  lib.logConfig(e, device, before, true)
   e.app.save(device)
   return e.json(200, { rev: device.getInt("rev"), desired: desired })
 }, $apis.requireAuth("users", "_superusers"))
@@ -95,7 +124,13 @@ routerAdd("POST", "/api/menuboard/devices/{id}/config", (e) => {
 routerAdd("POST", "/api/menuboard/devices/{id}/restart", (e) => {
   const lib = require(`${__hooks}/devices_lib.js`)
   const device = lib.ownDevice(e.app, e)
+  // 다시 켜기를 연달아 누르면 TV가 계속 꺼졌다 켜진다. 같은 TV는 1분에 한 번만(B-58)
+  const key = "menuboard_restart_" + device.id
+  const last = e.app.store().get(key) || 0
+  if (Date.now() - last < 60000) throw new TooManyRequestsError("방금 다시 켜기를 보냈습니다. TV가 다시 켜질 때까지 1분쯤 기다린 뒤 눌러 주세요.")
+  e.app.store().set(key, Date.now())
   device.set("restart_rev", device.getInt("restart_rev") + 1)
+  lib.logRestart(e, device)
   e.app.save(device)
   return e.json(200, { restartRev: device.getInt("restart_rev") })
 }, $apis.requireAuth("users", "_superusers"))
