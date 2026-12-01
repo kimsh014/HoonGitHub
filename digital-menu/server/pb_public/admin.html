@@ -699,8 +699,13 @@ function drawScreens() {
     type.onchange = show
     show()
     var tvs = s.no != null && board.screens.some(function (x) { return x.no === s.no }) ? tvsOn(s.no) : null
+    // 저장된 메뉴 화면에 다 못 들어가는 메뉴(M-38): "메뉴 23개 중 10개만 나옴(빠지는 구역: 토스트)"
+    var all = s.type === 'grid' || s.type === 'list' ? screenOrder(s, plainItems()) : []
+    var cut = droppedSections(s, plainItems())
+    var full = all.length > screenMax(s) && el('span', { className: 'over', textContent: '메뉴 ' + all.length + '개 중 ' + screenMax(s) + '개만 나옴' +
+      (cut.length ? '(빠지는 구역: ' + cut.join('·') + ')' : '') })
     var line = el('div', { className: 'row' }, ['화면', no, type, menuPart, promoPart, gone, bandPart,
-      tvs && el('span', { className: 'note', textContent: tvs.length ? '띄운 TV: ' + tvs.join(', ') : '띄운 TV 없음' }),
+      full, tvs && el('span', { className: 'note', textContent: tvs.length ? '띄운 TV: ' + tvs.join(', ') : '띄운 TV 없음' }),
       button('미리보기', function () {
         var n = num(no)
         if (!(n >= 1)) return say('화면 번호를 넣어 주세요.')

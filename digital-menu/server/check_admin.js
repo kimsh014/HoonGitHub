@@ -262,6 +262,7 @@ async function main(browser) {
   const where = await page.evaluate((id) => whereShown({ sectionId: id, order: 999, hasPhoto: false }), coffee.id)
   assert.match(where, /TV가 한 대라 화면을 더 만들어도 나오지 않습니다\. 순서를 앞으로 당기거나, 화면에 넣은 메뉴를 줄여 주세요/)
   assert.doesNotMatch(where, /화면을 하나 더 만들어/)
+  await page.locator('#screens .row .over', { hasText: '메뉴 12개 중 10개만 나옴' }).waitFor({ timeout: 5000 })
   const rows = page.locator('#screens .row')
   await rows.nth(0).locator('label', { hasText: '번호 띠' }).locator('input').check()
   await rows.nth(1).locator('select').selectOption('promo')
