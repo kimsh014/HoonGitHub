@@ -31,7 +31,17 @@ textarea{width:100%;box-sizing:border-box;font:16px/1.4 monospace;min-height:11r
     <button id="login">로그인</button></div>
 </section>
 
+<!-- 매장 계정으로 로그인한 POS기에서도 사장님 로그인을 지우지 않고 A/S 관리자로 바꿀 수 있게 따로 둔다(B-64) -->
+<details id="suAuth" hidden>
+  <summary>A/S 기사 로그인 (A/S 관리자 계정)</summary>
+  <p class="muted">TV를 맞추고 [지금 설정 확정]을 누를 때 씁니다. 사장님 로그인은 그대로 둡니다. 로그인은 이 기기에 저장하지 않으며, 이 창을 닫거나 1시간이 지나면 끝납니다.
+    메뉴 수정은 이 계정으로 할 수 없습니다. <b>POS기에서 로그인하세요</b>(폰은 매장 와이파이로 비밀번호를 보냅니다).</p>
+  <div class="row"><input id="suEmail" type="email" placeholder="A/S 관리자 이메일" autocomplete="off"><input id="suPassword" type="password" placeholder="A/S 관리자 비밀번호" autocomplete="off">
+    <button id="suLogin">A/S 관리자로 로그인</button></div>
+</details>
+
 <div id="app" hidden>
+  <div id="suBar" class="off" hidden></div>
   <section>
     <h2>TV 목록</h2>
     <p class="muted">TV가 15초마다 이 서버에 알려 옵니다. 바꾼 설정·재시작·화면 보기는 15초 안팎 뒤에 TV에 반영됩니다.</p>
@@ -68,7 +78,27 @@ function say(t) { $('msg').textContent = t }
 function el(tag, text, cls) { var e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e }
 
 // api.js와 같은 로그인 정보를 읽기만 한다(저장·삭제는 api.js가 한다).
-function token() { try { return JSON.parse(localStorage.getItem('menuboard_auth')).token } catch (e) { return '' } }
+// A/S 관리자로 로그인했으면(B-62) 그 로그인을 쓴다. 이 화면 메모리에만 두고 1시간이 지나면 버린다.
+// 로그인한 지 1시간, 또는 15분 동안 손대지 않으면 끝낸다(B-65: 기사가 로그아웃하지 않고 철수해도 오래 남지 않게)
+var suSession = null, SU_MINUTES = 60, SU_IDLE_MINUTES = 15, suJustEnded = false, lastTouch = Date.now()
+if (window.addEventListener) ['click', 'keydown', 'touchstart'].forEach(function (k) { document.addEventListener(k, function () { lastTouch = Date.now() }, true) })
+function suEndsAt() { return suSession ? Math.min(suSession.until, lastTouch + SU_IDLE_MINUTES * 60000) : 0 }
+function suActive() {
+  if (suSession && Date.now() > suEndsAt()) {
+    var idle = Date.now() > lastTouch + SU_IDLE_MINUTES * 60000
+    suSession = null; suJustEnded = true
+    api.session().then(start).then(function () {
+      say('A/S 관리자 로그인이 ' + (idle ? SU_IDLE_MINUTES + '분 동안 쓰지 않아' : '1시간이 지나') + ' 끝났습니다. 계속하려면 다시 로그인해 주세요.')
+    }) // 매장 로그인이 있으면 그것으로 돌아감
+  }
+  return !!suSession
+}
+function token() {
+  if (suActive()) return suSession.token
+  // 방금 끝난 A/S 관리자 로그인으로 누른 일은 매장 계정으로 이어 보내지 않는다(실패하게 둠)
+  if (suJustEnded) { suJustEnded = false; return '' }
+  try { return JSON.parse(localStorage.getItem('menuboard_auth')).token } catch (e) { return '' }
+}
 // asToken이 있으면 매장 계정 대신 A/S 관리자 로그인으로 부른다(A/S 연결 열기). 저장하지 않고 이 화면에만 둔다.
 function call(method, path, body, asToken) {
   return fetch(path, {
@@ -356,18 +386,35 @@ function waitShot(id, name, tries) {
 }
 
 var timer = null
+function showSuBar() {
+  if (!suSession) return
+  var left = Math.max(0, Math.ceil((suEndsAt() - Date.now()) / 60000))
+  $('suBar').textContent = 'A/S 관리자로 로그인 중(' + suSession.email + ', ' + left + '분 뒤 끝남' + (left <= 5 ? ' — 곧 끝납니다. TV마다 [지금 설정 확정]을 먼저 눌러 주세요' : '') +
+    '). 이 서버의 모든 TV가 보입니다. 끝나면 TV마다 [지금 설정 확정]을 누르고 [로그아웃]해 주세요(사장님 로그인은 그대로 남습니다).'
+}
 function start(session) {
+  session = session || (suActive() ? { as: true } : null)
   $('auth').hidden = !!session
   $('app').hidden = !session
+  $('suBar').hidden = !suSession
+  $('suAuth').hidden = !!suSession
+  showSuBar()
   clearInterval(timer)
   if (!session) return
   load().catch(function (err) { say('읽기 실패: ' + err.message) })
-  timer = setInterval(function () { load().catch(function () {}) }, 10000)
+  timer = setInterval(function () { if (suSession && !suActive()) return; showSuBar(); load().catch(function () {}) }, 10000)
 }
 
 // A/S 연결은 A/S 관리자 계정(설치 때 만든 관리자)으로만 연다. 사장님 계정으로는 열리지 않는다(점검표 R-1).
 var asDevice = null
 function askAs(d) {
+  // 이미 A/S 관리자로 로그인했으면 비밀번호는 다시 묻지 않고, 어느 TV인지 한 번 확인한다(B-62, R-1)
+  if (suActive()) {
+    if (!confirm(d.name + '(TV 주소 ' + d.ip + ')의 A/S 연결을 30분 열까요?')) return
+    return call('POST', devicePath(d.id, 'adb'), { minutes: 30 }).then(function () {
+      say(d.name + ': A/S 연결을 30분 열었습니다. (TV 주소 ' + d.ip + ':5555) 시간이 지나면 저절로 잠깁니다.'); load()
+    }).catch(function (err) { say('A/S 연결 열기 실패: ' + err.message) })
+  }
   asDevice = d
   $('asWhat').textContent = d.name + ' (TV 주소 ' + d.ip + ':5555)'
   $('asBox').hidden = false
@@ -399,7 +446,24 @@ $('login').onclick = function () {
   api.login($('email').value, $('password').value).then(start).then(function () { say('') })
     .catch(function (err) { say('로그인 실패: ' + err.message) })
 }
-$('logout').onclick = function () { api.logout().then(function () { start(null) }) }
+$('logout').onclick = function () {
+  if (suSession) { suSession = null; api.session().then(start); return } // A/S 관리자 로그인만 끝내고, 매장 로그인이 있으면 그것으로 돌아감
+  api.logout().then(function () { start(null) })
+}
+$('suLogin').onclick = function () {
+  fetch('/api/collections/_superusers/auth-with-password', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ identity: $('suEmail').value, password: $('suPassword').value }),
+  }).then(function (res) {
+    return res.json().then(function (data) {
+      if (!res.ok) throw new Error(res.status === 429 ? '너무 여러 번 틀렸습니다. 1분 뒤에 다시 해 주세요.' : 'A/S 관리자 이메일·비밀번호를 확인해 주세요.')
+      suSession = { token: data.token, email: $('suEmail').value, until: Date.now() + SU_MINUTES * 60000 }
+      $('suPassword').value = ''
+      start({ as: true })
+      say('A/S 관리자로 로그인했습니다. 1시간 뒤 저절로 끝납니다.')
+    })
+  }).catch(function (err) { say('A/S 관리자 로그인 실패: ' + err.message) })
+}
 $('usbSave').onclick = function () {
   var a = el('a')
   a.href = URL.createObjectURL(new Blob([$('usb').value + '\r\n'], { type: 'text/plain;charset=utf-8' }))
