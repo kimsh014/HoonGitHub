@@ -268,13 +268,15 @@ public class MainActivity extends Activity {
     private void openSettings() {
         main.removeCallbacks(longOk);
         Intent i = new Intent(this, SettingsActivity.class);
-        if (offerServer != null) i.putExtra(SettingsActivity.EXTRA_SUGGEST, offerServer).putExtra(SettingsActivity.EXTRA_SUGGEST_NAME, offerName); // 새 POS기 제안(B-48)
+        if (offerServer != null) i.putExtra(SettingsActivity.EXTRA_SUGGEST, offerServer).putExtra(SettingsActivity.EXTRA_SUGGEST_NAME, offerName)
+                .putExtra(SettingsActivity.EXTRA_SUGGEST_NO_MENU, offerNoMenu); // 새 POS기 제안(B-48). 주소·자세한 안내는 설정 화면에(M-47)
         startActivity(i);
     }
 
     /** 오래 끊긴 동안 매장 번호가 다른 서버가 하나만 보이면(백업 없이 새로 설치한 POS기, B-48) 사람에게 제안만 한다. 자동으로는 옮기지 않는다. */
     private static final long OFFER_AFTER_MS = 60 * 60 * 1000L;
     private String offerServer, offerName;
+    private boolean offerNoMenu; // 제안한 서버에 메뉴가 아직 없음(M-45)
 
     /** adb 등에서 --es server / --ei screen / --ei zoom 으로 넘긴 설정을 저장한다.
      *  이 화면은 홈 앱이라 다른 앱도 부를 수 있으므로, ADB가 켜져 있을 때(설치·A/S 중)만 받는다(점검표 R-7). */
@@ -307,6 +309,7 @@ public class MainActivity extends Activity {
         String old = p.getString("server", null);
         if (!server.trim().equals(old)) {
             e.remove("storeId"); // 다른 서버: 매장 번호는 다시 배운다
+            e.remove("downSinceWall"); // 옛 서버의 끊긴 시각을 새 서버에 이어 세지 않는다
             if (old != null) e.putString("prevServer", old); // 잘못 바꿨을 때 설정 화면에서 되돌리기(B-51)
         }
         e.apply();
@@ -428,8 +431,19 @@ public class MainActivity extends Activity {
     private void onHealth(String server, boolean ok) {
         if (!resumed || !server.equals(server())) return; // 그 사이 설정이 바뀌었거나 화면을 떠났다
         main.removeCallbacks(poll);
-        if (!ok && downSince == 0) downSince = android.os.SystemClock.elapsedRealtime();
-        if (ok) { downSince = 0; offerServer = null; }
+        if (!ok && downSince == 0) {
+            // 끊긴 시각을 앱 설정에도 적어, 앱이 다시 떠도(Watchdog·정전) "N분째"와 새 POS기 제안의 1시간을 이어 센다(B-11)
+            long now = System.currentTimeMillis(), was = prefs.getLong("downSinceWall", 0), el = android.os.SystemClock.elapsedRealtime();
+            long ago = was > 0 ? now - was : -1;
+            // 정전·재부팅 뒤에는 부팅 후 경과 시간이 짧아 downSince가 음수가 될 수 있다(그래도 차이 계산은 맞다)
+            if (ago >= 0 && ago < 60L * 24 * 3600 * 1000) downSince = el - ago;
+            else { downSince = el; prefs.edit().putLong("downSinceWall", now).apply(); }
+            if (downSince == 0) downSince = -1; // 0은 "연결됨" 뜻이라 피한다
+        }
+        if (ok) {
+            if (prefs.contains("downSinceWall")) prefs.edit().remove("downSinceWall").apply(); // 다시 뜬 뒤 바로 붙어도 지운다
+            downSince = 0; offerServer = null;
+        }
         showDown();
         if (ok) {
             fails = 0;
@@ -474,16 +488,20 @@ public class MainActivity extends Activity {
             Boolean knows = found0.size() == 1 && token != null ? Remote.knows(found0.get(0), token) : Boolean.TRUE;
             // 새 POS기 후보: 매장 번호가 다른 서버가 딱 하나이고, 그 서버에 등록된 TV가 0대(갓 설치)일 때만.
             // 공유기를 같이 쓰는 옆 가게 서버(이미 TV가 있음)를 권하지 않게(B-51).
+            // 한 대가 먼저 옮겨 가도 나머지 TV에 제안이 뜨게, 등록한 지 1시간 안 된 TV만 있는 서버도 후보(B-48).
             String cand0 = null, candName0 = null;
+            boolean noMenu0 = false;
             if (mine0 != null && found0.isEmpty() && all.size() == 1) {
                 String host = all.keySet().iterator().next();
                 org.json.JSONObject info = Net.serverInfo(host, 3000);
-                if (info != null && info.optInt("devices", -1) == 0) {
+                if (info != null && info.optInt("settledDevices", info.optInt("devices", -1)) == 0) {
                     cand0 = host;
                     candName0 = info.isNull("storeName") ? "" : info.optString("storeName", "");
+                    noMenu0 = info.optInt("items", 1) == 0;
                 }
             }
             String cand = cand0, candName = candName0;
+            boolean noMenu = noMenu0;
             main.post(() -> {
                 String mine = mine0;
                 List<String> found = found0;
@@ -491,6 +509,7 @@ public class MainActivity extends Activity {
                 if (cand != null && server.equals(server()) && downSince != 0
                         && android.os.SystemClock.elapsedRealtime() - downSince >= OFFER_AFTER_MS) {
                     offerServer = cand;
+                    offerNoMenu = noMenu;
                     offerName = candName.replaceAll("[^0-9A-Za-z가-힣 ·()-]", "");
                     if (offerName.length() > 20) offerName = offerName.substring(0, 20);
                     Log.i(TAG, "매장 번호가 다른 서버 하나를 찾았습니다. 화면에 제안합니다: " + offerServer);
@@ -565,10 +584,10 @@ public class MainActivity extends Activity {
         } else {
             long min = ms / 60000;
             String text = "POS기(서버) 연결 끊김 " + (min < 60 ? min + "분째" : min < 24 * 60 ? (min / 60) + "시간째" : (min / (24 * 60)) + "일째");
-            if (offerServer != null) text += " · 새로 설치한 POS기 " + (offerName == null || offerName.isEmpty() ? "" : "'" + offerName + "' ")
-                    + "(" + offerServer + ")를 찾았습니다. 우리 매장이면 리모컨 확인 2초를 눌러 설정에서 확인하세요";
+            // 손님도 보는 화면이라 짧게. 주소·매장 이름·조작 안내는 설정 화면 맨 위에(M-47)
+            if (offerServer != null) text += " · 새 POS기 찾음(직원: 리모컨 확인 2초)";
             js = "(function(){if(!document.body)return;var d=document.getElementById('mbDown');if(!d){d=document.createElement('div');d.id='mbDown';"
-                    + "d.style.cssText='position:fixed;right:1.2vmin;bottom:1.2vmin;z-index:2147483647;background:rgba(160,0,0,.85);color:#fff;"
+                    + "d.style.cssText='position:fixed;right:1.2vmin;bottom:1.2vmin;max-width:45vw;z-index:2147483647;background:rgba(160,0,0,.85);color:#fff;"
                     + "font:bold 2.4vmin sans-serif;padding:.4em .9em;border-radius:.4em';document.body.appendChild(d)}"
                     + "d.textContent='" + text + "';"
                     + "if(!document.getElementById('mbDownCss')){var s=document.createElement('style');s.id='mbDownCss';"

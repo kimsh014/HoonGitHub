@@ -266,7 +266,7 @@ async function main(browser) {
   await call('POST', '/api/menuboard/local-reset', { email: EMAIL, password: 'changed-pass-1' })
   token = null
   await page.reload()
-  await msg('로그인이 끝났습니다. 다시 로그인해 주세요.')
+  await msg('로그인이 끝났습니다(다른 기기에서')
   await page.locator('#serverName', { hasText: '이 서버: 검사카페' }).waitFor({ timeout: 10000 })
   await page.fill('#email', EMAIL)
   await page.fill('#password', 'changed-pass-1')
@@ -321,7 +321,7 @@ async function main(browser) {
   // 로그인이 끝났으면(B-12) 로그인 화면과 안내
   await page.evaluate(() => localStorage.setItem('menuboard_auth', JSON.stringify({ token: 'expired', kind: 'independent', storeId: 'x' })))
   await page.reload()
-  await msg('로그인이 끝났습니다. 다시 로그인해 주세요.')
+  await msg('로그인이 끝났습니다(다른 기기에서')
   assert.ok(await page.isVisible('#auth'), '로그인이 끝났는데 로그인 화면이 아님')
   console.log('  서버 꺼짐 안내와 다시 읽기, 시계 경고, 끝난 로그인 안내')
 
