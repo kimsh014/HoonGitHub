@@ -274,7 +274,7 @@ function showDirtyCount() {
   note.hidden = !n
   note.textContent = '저장 안 한 줄 ' + n + '개가 있습니다. "저장 안 함" 줄마다 [저장]을, 화면 구성은 [화면 구성 저장]을 눌러 주세요.'
   // 화면 아래에 고정되므로 맨 아래 줄을 가리지 않게 띄운다(M-61)
-  document.body.style.paddingBottom = n ? '4rem' : ''
+  document.body.style.paddingBottom = n ? (note.offsetHeight + 16) + 'px' : ''
   if (!n && restoreOffered && $('restoreNote').hidden) keepDraft(null)
 }
 
@@ -287,6 +287,10 @@ function rowFields(row) {
     return i.type !== 'file' && i.type !== 'checkbox' && !i.closest('[data-nodirty]')
   })
 }
+// 줄의 칸 모양(순서·종류). 업데이트로 칸이 바뀌었으면 값이 엉뚱한 칸에 들어가지 않게 되살리지 않는다(B-61)
+function fieldsSig(row) {
+  return rowFields(row).map(function (i) { return i.tagName + ':' + (i.type || '') + ':' + (i.getAttribute('placeholder') || '') }).join('|')
+}
 function keepDraft(rows) {
   try {
     if (!rows || !rows.length) { sessionStorage.removeItem(DRAFT_KEY); return }
@@ -296,7 +300,8 @@ function keepDraft(rows) {
 function saveDraft() {
   if (!me || !restoreOffered) return
   var rows = Array.prototype.map.call(document.querySelectorAll('#app [data-dirty][data-key]'), function (r) {
-    return { key: r.getAttribute('data-key'), values: rowFields(r).map(function (i) { return i.value }) }
+    // base: 고치기 시작한 때의 서버 값. 되살릴 때 그사이 다른 기기가 바꿨으면 덮어쓰지 않는다(M-62)
+    return { key: r.getAttribute('data-key'), sig: fieldsSig(r), base: r.getAttribute('data-base'), values: rowFields(r).map(function (i) { return i.value }) }
   }).filter(function (r) { return r.key.indexOf('item:') === 0 || r.key.indexOf('section:') === 0 || r.key === 'store' })
   // 되살릴지 묻는 중이면 예전 보관본에 지금 고친 줄을 더한다(같은 줄은 지금 것)
   if (!$('restoreNote').hidden) {
@@ -324,10 +329,11 @@ function offerDraft() {
   fill(box, [
     '저장하지 않고 나갔던 줄 ' + d.rows.length + '개가 이 기기에 남아 있습니다. ',
     button('되살리기', function () {
-      var back = 0
+      var back = 0, changed = 0
       d.rows.forEach(function (saved) {
         var row = Array.prototype.filter.call(document.querySelectorAll('#app [data-key]'), function (r) { return r.getAttribute('data-key') === saved.key })[0]
-        if (!row) return
+        if (!row || (saved.sig && saved.sig !== fieldsSig(row))) return
+        if (saved.base != null && saved.base !== row.getAttribute('data-base')) { changed++; return }
         rowFields(row).forEach(function (i, n) {
           if (saved.values[n] === undefined) return
           i.value = saved.values[n]
@@ -337,7 +343,8 @@ function offerDraft() {
         back++
       })
       close(); showDirtyCount()
-      say(back + '줄을 되살렸습니다. 내용을 확인하고 줄마다 [저장]을 눌러 주세요.' + (back < d.rows.length ? ' (그사이 지워진 메뉴 ' + (d.rows.length - back) + '줄은 되살리지 못했습니다.)' : ''))
+      say(back + '줄을 되살렸습니다. 내용을 확인하고 줄마다 [저장]을 눌러 주세요.' + (changed ? ' (그사이 다른 기기에서 고친 ' + changed + '줄은 덮어쓰지 않으려고 되살리지 않았습니다. 지금 값을 보고 다시 고쳐 주세요.)' : '') +
+        (back + changed < d.rows.length ? ' (그사이 지워졌거나 화면이 업데이트된 ' + (d.rows.length - back - changed) + '줄은 되살리지 못했습니다. 다시 입력해 주세요.)' : ''))
     }),
     ' ',
     button('버리기', function () { keepDraft(null); close() }),
@@ -742,6 +749,7 @@ function drawStore() {
   })
   var line = el('div', { className: 'row' }, ['이름', name, '브랜드 색', color, '배경', bg.node, save])
   line.setAttribute('data-key', 'store')
+  line.setAttribute('data-base', JSON.stringify([s.name, s.brandColor || null, s.backgroundUrl || null]))
   fill($('store'), [line])
 }
 
@@ -764,6 +772,7 @@ function drawSections() {
       s.id && el('span', { className: 'tag' + (on.length ? '' : ' off'), textContent: on.length ? 'TV 화면 ' + nos(on) + '번' : 'TV에 안 나옴' }),
       save, del])
     line.setAttribute('data-key', 'section:' + (s.id || 'new'))
+    line.setAttribute('data-base', JSON.stringify([s.name || null, s.order == null ? null : s.order]))
     return line
   }
   fill($('sections'), board.sections.map(row).concat(row({ order: board.sections.length + 1 })))
@@ -845,6 +854,7 @@ function drawItems() {
       over.length ? el('span', { className: 'over', textContent: overText(over) }) : null,
     ])
     line.setAttribute('data-key', 'item:' + (m.id || 'new'))
+    line.setAttribute('data-base', m.id ? itemSig(m) : '')
     return line
   }
   var rows = board.items.map(row)
@@ -1134,6 +1144,7 @@ function start(session) {
 }
 
 function logout(why) {
+  keepDraft(null) // 공용 태블릿: 다음에 로그인한 사람에게 남의 고치던 값을 되살리라고 묻지 않게(M-61)
   api.logout().then(function () { start(null); if (typeof why === 'string') say(why) })
 }
 

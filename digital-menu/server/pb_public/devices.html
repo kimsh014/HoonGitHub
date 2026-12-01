@@ -219,7 +219,7 @@ function card(d) {
       confirmBtn.onclick = function () {
         if (!confirm(d.name + '의 지금 설정을 확정할까요? 확정하면 [직전 설정으로 되돌리기]가 없어집니다.')) return
         confirmBtn.disabled = true
-        call('POST', devicePath(d.id, 'config/confirm')).then(function () { say(d.name + ': 지금 설정을 확정했습니다.'); load() })
+        call('POST', devicePath(d.id, 'config/confirm'), { at: log.at }).then(function () { say(d.name + ': 지금 설정을 확정했습니다.'); load() })
           .catch(function (err) { confirmBtn.disabled = false; say('확정 실패: ' + err.message) })
       }
       logLine.appendChild(document.createTextNode(' '))
@@ -230,7 +230,9 @@ function card(d) {
     box.appendChild(logLine)
   }
   if (log && log.confirmed && log.confirmed.at) {
-    box.appendChild(el('div', '설정 확정: ' + ago(log.confirmed.at) + ', ' + whoText(log.confirmed) + (log.prev ? ' (그 뒤 다시 바뀜)' : ''), 'muted'))
+    // 기사가 매장 계정으로 확정하면 그만둔 직원의 확정과 구별되지 않는다. A/S 관리자가 아니면 그렇다고 보여 준다(B-58)
+    box.appendChild(el('div', '설정 확정: ' + ago(log.confirmed.at) + ', ' + whoText(log.confirmed) + (log.confirmed.admin ? '' : ' (A/S 관리자 계정이 아닌 매장 계정)') +
+      (log.prev ? ' (그 뒤 다시 바뀜)' : ''), 'muted'))
   }
   // 마지막 다시 켜기: 언제·어느 기기에서(B-58). 기기 이름·IP는 단서일 뿐 증거는 아님
   if (log && log.restart && log.restart.at) {
@@ -285,7 +287,7 @@ function card(d) {
 
   // 명령
   // 끊긴 TV(B-60): 보낸 설정·되돌리기는 다시 연결되면 반영되고, 다시 켜기는 보내지 않는다
-  if (!online) box.appendChild(el('div', '이 TV는 꺼져 있거나 연결이 끊겨 있습니다. 설정·되돌리기는 다시 켜지면 반영되고, [메뉴판 앱 다시 켜기]는 쓸 수 없습니다. 보드를 바꿨으면 옛 TV는 [목록에서 지우기]로 지워 주세요.', 'off'))
+  if (!online) box.appendChild(el('div', '이 TV는 꺼져 있거나 연결이 끊겨 있습니다. 설정·되돌리기는 다시 켜지면 반영되고, [메뉴판 앱 다시 켜기]는 쓸 수 없습니다. 밤에 꺼 둔 TV는 지우지 마세요(보드를 바꿔 같은 자리에 새 TV가 따로 보일 때만 옛 TV를 지웁니다).', 'off'))
   var cmds = el('div', null, 'row')
   var shotBtn = el('button', '지금 화면 보기')
   shotBtn.onclick = function () {
@@ -324,7 +326,8 @@ function card(d) {
   cmds.appendChild(left > 0 ? adbClose : adbOpen)
   var del = el('button', '목록에서 지우기')
   del.onclick = function () {
-    if (!confirm(d.name + '을(를) 목록에서 지울까요? 그 TV가 켜져 있으면 다음 보고 때 새 이름으로 다시 나타납니다.')) return
+    if (!confirm(d.name + '을(를) 목록에서 지울까요? 이름·설정 기록·되돌릴 설정이 사라지고, 그 TV가 다시 켜지면 새 이름으로 다시 나타납니다.' +
+      (online ? '' : '\n꺼 둔 TV라면 지우지 마세요. 보드를 바꿔 새 TV가 따로 보일 때만 지웁니다.'))) return
     call('DELETE', '/api/collections/devices/records/' + encodeURIComponent(d.id)).then(function () { say('지웠습니다.'); load() })
       .catch(function (err) { say('지우기 실패: ' + err.message) })
   }

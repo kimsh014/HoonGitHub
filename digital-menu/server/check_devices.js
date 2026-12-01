@@ -124,6 +124,7 @@ async function main() {
   rec = await ok('TV 목록', 'GET', `/api/collections/devices/records/${reg.id}`, null, owner)
   assert.ok(rec.config_log.restart && rec.config_log.restart.at > 0 && rec.config_log.prev, JSON.stringify(rec.config_log))
   // A/S 설정 확정(B-59): 되돌릴 직전 설정을 지운다
+  await fails('오래된 화면에서 설정 확정', 409, 'POST', `/api/menuboard/devices/${reg.id}/config/confirm`, { at: 1 }, owner)
   await ok('설정 확정', 'POST', `/api/menuboard/devices/${reg.id}/config/confirm`, null, owner)
   rec = await ok('TV 목록', 'GET', `/api/collections/devices/records/${reg.id}`, null, owner)
   assert.ok(!rec.config_log.prev && rec.config_log.confirmed.at > 0 && rec.config_log.restart, JSON.stringify(rec.config_log))
