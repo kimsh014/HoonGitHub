@@ -55,7 +55,19 @@ final class Remote {
                 p.edit().putString("deviceServer", server).apply();
                 Log.i(TAG, "새 서버 주소가 이 TV를 압니다. 같은 TV로 이어서 씁니다");
             } else {
-                token = null;
+                // 이 서버는 지금 토큰을 모른다. 예전에 이 서버에서 받은 토큰이 있으면 그것으로 이어 쓴다
+                // (잘못 옮겼다가 이전 POS기로 되돌릴 때 새 TV로 다시 등록되지 않게, B-51). 지금 토큰은 보관해 둔다.
+                stash(p, tokenServer, token);
+                String old = stashed(p, server);
+                Boolean ko = old == null ? Boolean.FALSE : knows(server, old);
+                if (ko == null) return null; // 묻지 못함: 새로 등록하지 않고 다음 보고 때 다시(목록에 TV가 겹치지 않게)
+                if (ko) {
+                    p.edit().putString("deviceToken", old).putString("deviceServer", server).apply();
+                    token = old;
+                    Log.i(TAG, "이 서버에서 예전에 받은 토큰으로 같은 TV로 이어서 씁니다");
+                } else {
+                    token = null;
+                }
             }
         }
         if (token == null) {
@@ -134,6 +146,27 @@ final class Remote {
                     "{}".getBytes(StandardCharsets.UTF_8), 5000).status != 404;
         } catch (Exception e) {
             return true;
+        }
+    }
+
+    /** 서버마다 받은 기기 토큰을 몇 개 보관한다(최근 4개). 키는 서버 주소. */
+    private static void stash(SharedPreferences p, String server, String token) {
+        if (server == null || token == null) return;
+        try {
+            JSONObject all = new JSONObject(p.getString("tokenStash", "{}"));
+            all.put(server, token);
+            while (all.length() > 4) all.remove(all.keys().next());
+            p.edit().putString("tokenStash", all.toString()).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static String stashed(SharedPreferences p, String server) {
+        try {
+            String t = new JSONObject(p.getString("tokenStash", "{}")).optString(server, "");
+            return t.isEmpty() ? null : t;
+        } catch (Exception e) {
+            return null;
         }
     }
 

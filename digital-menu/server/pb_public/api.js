@@ -37,7 +37,7 @@
       return fields.map(function (k) { return (FIELD_NAMES[k] || k) + ': ' + fieldProblem(data.data[k]) }).join(', ')
     }
     if (hasHangul(data.message)) return data.message
-    if (status === 401) return '로그인이 끝났습니다. 다시 로그인해 주세요.'
+    if (status === 401) return '로그인이 끝났습니다(다른 기기에서 "다른 기기 모두 로그아웃"을 눌렀거나 비밀번호가 바뀌었거나 오래 안 썼습니다). 다시 로그인해 주세요.'
     if (status === 403) return '이 작업을 할 권한이 없습니다. 이 매장 계정으로 로그인했는지 확인해 주세요.'
     if (status === 404) return '찾는 항목이 없습니다. 다른 기기에서 지웠을 수 있으니 화면을 새로 고쳐 주세요.'
     if (status === 413) return '파일이 너무 큽니다. 더 작은 사진을 골라 주세요.'
