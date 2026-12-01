@@ -626,6 +626,16 @@ public class MainActivity extends Activity {
         dim.setAlpha(b < 0 ? 0f : (100 - b) / 100f * 0.9f);
     }
 
+    /**
+     * 방향이 바뀐 뒤 저장 화면을 곧 새로 찍게 한다. 0으로 돌리면 다시 불러오기 전 옛 페이지의 rendered()가
+     * 덜 뜬(옛 방향) 화면을 3초 만에 저장하고 10분 동안 안 고칠 수 있어(B-54), 지금부터 15초 뒤에 첫 저장이 되게 한다.
+     */
+    private void archiveSoon() {
+        main.removeCallbacks(saveArchive);
+        savePending = false;
+        lastArchive = System.currentTimeMillis() - SAVE_GAP_MS + 15000;
+    }
+
     static boolean isPortrait(int rot) { return rot == 90 || rot == 270; }
 
     static String saveLook(SharedPreferences p, String rotation, String brightness) {
@@ -719,7 +729,7 @@ public class MainActivity extends Activity {
         // B-53: 방향만 바꿔도 격자·번호 띠를 세로/가로 기준으로 다시 그려야 한다(WebView만 돌면 가로 배치가 남음)
         if (isPortrait(oldRot) != isPortrait(prefs.getInt("rotation", 0))) {
             reload = true;
-            lastArchive = 0; // 저장 화면(last.mht)도 새 방향 배치로 곧 바꾼다(10분 기다리지 않음)
+            archiveSoon(); // 저장 화면(last.mht)도 새 방향 배치로 곧 바꾼다(10분 기다리지 않음)
         }
         applyLook();
         Log.i(TAG, "원격 설정 적용 (" + rev + ")");
@@ -881,7 +891,7 @@ public class MainActivity extends Activity {
             String look = saveLook(prefs, get(m, "rotation", String.valueOf(prefs.getInt("rotation", 0))),
                     get(m, "brightness", String.valueOf(prefs.getInt("brightness", -1))));
             if (look == null) done.add("방향·밝기"); else errors.add(UsbConfig.lines(m, "rotation", "brightness") + look);
-            if (isPortrait(oldRot) != isPortrait(prefs.getInt("rotation", 0))) lastArchive = 0; // 저장 화면도 새 방향으로
+            if (isPortrait(oldRot) != isPortrait(prefs.getInt("rotation", 0))) archiveSoon(); // 저장 화면도 새 방향으로
         }
         if (m.containsKey("as")) {
             try {

@@ -475,7 +475,7 @@ function placement(draft) {
 // 하루 넘게 소식 없는 옛 TV 기록(보드 교체·재등록, R-8)은 "TV 기준" 판단에서 뺀다(M-50). 목록을 모르면 null
 function liveTvs() {
   if (!devices) return null
-  var now = Date.now() / 1000
+  var now = Date.now() / 1000 + clockGap // lastSeen은 서버(POS기) 시계(M-53)
   return devices.filter(function (d) { return !d.lastSeen || now - d.lastSeen < TV_FORGET_SECONDS })
 }
 // TV가 한 대뿐인 매장. TV가 아직 0대면 한 대로 보지 않는다
@@ -739,13 +739,27 @@ function drawScreens() {
       if (seen[screens[i].no]) return say(screens[i].no + '번 화면이 두 번 있습니다. 번호를 바꿔 주세요.')
       seen[screens[i].no] = true
     }
+    // 번호가 TV에 안 나오는 구성은 확인 창의 [확인]만으로 넘기지 않고 체크 상자를 따로 받는다(M-52)
+    var hidden = callsHidden(screens)
+    if (hidden && !allowHidden.checked) {
+      allowPart.hidden = false
+      return say(hidden + ' 그래도 저장하려면 [번호가 TV에 안 나와도 저장]에 표시하세요.')
+    }
     // 손님 앞 화면이 크게 바뀌는 경우는 한 번 더 묻는다(M-37)
     var text = screenWarnings(screens, seen)
+    if (hidden) text.unshift('번호가 TV에 나오지 않습니다: ' + hidden)
     if (text.length && !confirm(text.join('\n') + '\n\n이대로 저장할까요? (저장한 뒤 [방금 바꾼 화면 구성 되돌리기]로 되돌릴 수 있습니다)')) return say('화면 구성을 저장하지 않았습니다.')
     var before = board.screens
     run(save, function () {
       // 되돌리기용으로 지금 구성을 보관한다. 홍보 이미지는 저장하면 서버에서 지워지므로 미리 받아 둔다.
-      return keepForUndo(before).then(function () { return Promise.all(screens.map(function (s) { return s.image.get() })) }).then(function (images) {
+      // 이 화면을 연 뒤 다른 폰·POS기에서 화면 구성을 바꿨으면 덮어쓰지 않는다(M-51)
+      return api.getBoard(me.storeId).then(function (now) {
+        if (screensSig(now.screens) !== screensSig(before)) {
+          var e = new Error('이 화면을 연 뒤 다른 기기에서 화면 구성을 바꿨습니다(지금 서버: ' + (nos(now.screens) || '화면 없음') + '번 화면). ' +
+            '덮어쓰지 않으려고 저장하지 않았습니다. 새로 고침해서 바뀐 구성을 본 뒤 다시 고쳐 주세요.')
+          throw e
+        }
+      }).then(function () { return keepForUndo(before) }).then(function () { return Promise.all(screens.map(function (s) { return s.image.get() })) }).then(function (images) {
         return api.saveScreens(me.storeId, screens.map(function (s, i) {
           var out = { no: s.no, type: s.type, callBand: s.callBand, sectionIds: s.sectionIds, lines: s.lines }
           if (s.type === 'promo') { out.imageFile = images[i].file; out.imageUrl = images[i].clear ? null : undefined }
@@ -754,6 +768,8 @@ function drawScreens() {
       })
     }, '화면 구성을 저장했습니다.')
   })
+  var allowHidden = el('input', { type: 'checkbox' })
+  var allowPart = el('label', { className: 'warn', hidden: true }, [allowHidden, '번호가 TV에 안 나와도 저장'])
   // 없는 화면 번호를 띄운 TV(점검표 M-24): 손님 앞에는 매장 이름만 나오므로 여기서 알려 준다
   var lost = (devices || []).filter(function (d) {
     return d.screen != null && !board.screens.some(function (x) { return x.no === d.screen })
@@ -768,14 +784,14 @@ function drawScreens() {
       .then(function (ok) { if (ok) { undo = null; drawScreens() } })
   })
   var off = callsOffTv(board.screens)
-  if (off) lost.push(el('p', { className: 'warn', textContent: off }))
+  if (off) lost.unshift(el('p', { className: 'warn', textContent: off.text })) // 번호 안 나옴은 맨 앞에(M-52)
   fill($('screens'), lost.concat([list,
     button('화면 더하기', function () {
       var next = 1
       rows.forEach(function (r) { var n = r().no; if (n >= next) next = n + 1 })
       list.appendChild(row({ no: next, type: 'grid' }))
     }),
-    save, undoBtn]))
+    allowPart, save, undoBtn]))
 }
 
 function showsCalls(s) { return s.type === 'calls' || !!s.callBand }
@@ -784,7 +800,14 @@ function menuCount(s) {
   if (s.type !== 'grid' && s.type !== 'list') return 0
   return Math.min(screenOrder(s, plainItems()).length, screenMax(s))
 }
-// TV에 실제로 띄운 화면 중에 번호를 보여 주는 화면이 없으면 알릴 문구(M-48). TV 목록을 모르거나 괜찮으면 null
+// 이 구성이면 번호가 TV에 안 나오는 이유(M-48·M-52). 괜찮거나 모르면 null.
+// 번호 화면이 아예 없거나 TV에 띄운 화면이 아니면 저장할 때 체크 상자로 한 번 더 받고, TV가 꺼진 것은 늘 뜨는 안내로만 알린다.
+function callsHidden(screens) {
+  if (screens.length && !screens.some(showsCalls)) return '번호를 보여 주는 화면(번호 전용 화면이나 번호 띠)이 하나도 없습니다. 번호를 불러도 TV에 나오지 않습니다.'
+  var off = callsOffTv(screens)
+  return off && off.kind === 'none' ? off.text : null
+}
+// TV에 실제로 띄운 화면 중에 번호를 보여 주는 화면이 없으면 { kind: 'none'|'down', text }(M-48). TV 목록을 모르거나 괜찮으면 null
 function callsOffTv(screens) {
   var tvNos = {}
   var live = liveTvs() || []
@@ -794,14 +817,21 @@ function callsOffTv(screens) {
   if (!calls.length) return null
   if (calls.some(function (s) { return tvNos[s.no] })) {
     // 번호 화면을 띄운 TV가 모두 꺼져 있다(90초 넘게 소식 없음)
-    var now = Date.now() / 1000
+    var now = Date.now() / 1000 + clockGap
     var off = live.filter(function (d) { return calls.some(function (s) { return s.no === d.screen }) })
     if (off.some(function (d) { return !d.lastSeen || now - d.lastSeen < TV_DOWN_SECONDS })) return null
-    return '번호를 보여 주는 화면을 띄운 TV(' + off.map(function (d) { return d.name || '이름 없는 TV' }).join(', ') +
-      ')가 꺼져 있거나 연결이 끊겼습니다. 번호를 불러도 손님이 못 볼 수 있습니다.'
+    return { kind: 'down', text: '번호를 보여 주는 화면을 띄운 TV(' + off.map(function (d) { return d.name || '이름 없는 TV' }).join(', ') +
+      ')가 꺼져 있거나 연결이 끊겼습니다. 번호를 불러도 손님이 못 볼 수 있습니다.' }
   }
-  return '번호를 보여 주는 화면(' + nos(calls) + '번)을 띄운 TV가 없습니다. TV에 나오는 ' + Object.keys(tvNos).join('·') +
-    '번 화면에는 번호가 나오지 않아 번호를 불러도 손님이 못 봅니다. 그 화면에 번호 띠를 켜거나 TV 관리 화면에서 화면 번호를 바꿔 주세요.'
+  return { kind: 'none', text: '번호를 보여 주는 화면(' + nos(calls) + '번)을 띄운 TV가 없습니다. TV에 나오는 ' + Object.keys(tvNos).join('·') +
+    '번 화면에는 번호가 나오지 않아 번호를 불러도 손님이 못 봅니다. 그 화면에 번호 띠를 켜거나 TV 관리 화면에서 화면 번호를 바꿔 주세요.' }
+}
+
+// 화면 구성 비교용 문자열(M-51). 순서·빈 값 차이는 무시한다
+function screensSig(list) {
+  return JSON.stringify((list || []).map(function (s) {
+    return [s.no, s.type, !!s.callBand, (s.sectionIds || []).slice().sort(), (s.lines || []).filter(Boolean), s.imageUrl || null]
+  }).sort(function (a, b) { return a[0] - b[0] }))
 }
 
 // 화면 구성을 저장하기 전에 물을 것들(M-37). screens는 지금 입력한 화면들, seen은 그 번호들.
@@ -814,13 +844,7 @@ function screenWarnings(screens, seen) {
     else if (!tvs.length) text.push(s.no + '번 화면을 지웁니다. 지금 이 화면을 띄운 TV는 없습니다.')
     else text.push(s.no + '번 화면을 지우면 이 화면을 띄운 TV(' + tvs.join(', ') + ')에는 메뉴 대신 매장 이름만 나옵니다.')
   })
-  // 번호를 보여 주는 화면(번호 전용·번호 띠)이 하나도 없다
-  if (screens.length && !screens.some(showsCalls)) {
-    text.push('번호를 보여 주는 화면(번호 전용 화면이나 번호 띠)이 하나도 없습니다. 번호를 불러도 TV에 나오지 않습니다.')
-  } else {
-    var off = callsOffTv(screens) // 번호 화면은 있는데 TV에 띄운 화면이 아니다(M-48)
-    if (off) text.push(off)
-  }
+  // 번호가 TV에 안 나오는 구성은 여기서 묻지 않고 저장 버튼 옆 체크 상자로 받는다(M-52, callsHidden)
   // 메뉴 화면을 홍보·번호 전용으로 바꾸면 그 화면의 메뉴가 사라진다(M-49)
   board.screens.forEach(function (o) {
     var now = screens.filter(function (s) { return s.no === o.no })[0]
