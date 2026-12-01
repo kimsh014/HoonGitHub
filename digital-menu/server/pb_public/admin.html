@@ -26,7 +26,10 @@ label{display:inline-flex;align-items:center;gap:.25rem}
 img{height:3rem;vertical-align:middle}
 .won{color:#555;min-width:5rem}
 .note{color:#555;font-size:.85em}
-[data-dirty]{background:#fff3e0;outline:3px solid #f08c00;outline-offset:-3px}
+[data-dirty]{background:#fff3e0;outline:3px solid #c2410c;outline-offset:-3px}
+[data-dirty]::before{content:'저장 안 함';background:#c2410c;color:#fff;font-weight:bold;font-size:.85em;padding:0 .4rem;border-radius:.3rem}
+#dirtyNote{position:fixed;left:0;right:0;bottom:0;z-index:20;margin:0;background:#c2410c;color:#fff;font-weight:bold;padding:.6rem 1rem}
+#restoreNote{background:#fff3e0;border-left:4px solid #c2410c;padding:.5rem;margin:.25rem 0}
 .warn{background:#fee;border-left:4px solid #c00;padding:.5rem;margin:.25rem 0}
 .tag{background:#eef;border-radius:.3rem;padding:0 .4rem;font-size:.85em}
 .tag.off{background:#fdd}
@@ -75,7 +78,8 @@ img{height:3rem;vertical-align:middle}
 </section>
 
 <div id="app" hidden>
-  <div id="dirtyNote" class="notice" hidden></div>
+  <div id="dirtyNote" hidden></div>
+  <div id="restoreNote" hidden></div>
   <div id="notice" class="notice" hidden></div>
   <div id="tvDown" class="notice bad" hidden></div>
   <section><h2>번호 호출</h2><div id="calls"></div></section>
@@ -268,7 +272,84 @@ function showDirtyCount() {
   var n = dirtyCount(), note = $('dirtyNote')
   if (!note) return
   note.hidden = !n
-  note.textContent = '저장 안 한 줄 ' + n + '개가 있습니다. 주황 테두리 줄마다 [저장]을, 화면 구성은 [화면 구성 저장]을 눌러 주세요.'
+  note.textContent = '저장 안 한 줄 ' + n + '개가 있습니다. "저장 안 함" 줄마다 [저장]을, 화면 구성은 [화면 구성 저장]을 눌러 주세요.'
+  // 화면 아래에 고정되므로 맨 아래 줄을 가리지 않게 띄운다(M-61)
+  document.body.style.paddingBottom = n ? '4rem' : ''
+  if (!n && restoreOffered && $('restoreNote').hidden) keepDraft(null)
+}
+
+// ── 저장 안 한 줄 임시 보관(M-61) ──
+// 아이폰 사파리는 닫기 전 확인(beforeunload)이 보통 안 뜨고, 전화·사진 앱에 다녀오면 탭을 다시 불러온다.
+// 화면이 가려질 때 저장 안 한 줄의 입력값을 이 기기(sessionStorage)에 두었다가, 다시 열면 [되살리기]/[버리기]를 묻는다.
+var DRAFT_KEY = 'menuboard_draft', restoreOffered = false
+function rowFields(row) {
+  return Array.prototype.filter.call(row.querySelectorAll('input, select, textarea'), function (i) {
+    return i.type !== 'file' && i.type !== 'checkbox' && !i.closest('[data-nodirty]')
+  })
+}
+function keepDraft(rows) {
+  try {
+    if (!rows || !rows.length) { sessionStorage.removeItem(DRAFT_KEY); return }
+    sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ store: me && me.storeId, at: Date.now(), rows: rows }))
+  } catch (e) { /* 개인 정보 보호 모드 등: 보관 못 함 */ }
+}
+function saveDraft() {
+  if (!me || !restoreOffered) return
+  var rows = Array.prototype.map.call(document.querySelectorAll('#app [data-dirty][data-key]'), function (r) {
+    return { key: r.getAttribute('data-key'), values: rowFields(r).map(function (i) { return i.value }) }
+  }).filter(function (r) { return r.key.indexOf('item:') === 0 || r.key.indexOf('section:') === 0 || r.key === 'store' })
+  // 되살릴지 묻는 중이면 예전 보관본에 지금 고친 줄을 더한다(같은 줄은 지금 것)
+  if (!$('restoreNote').hidden) {
+    var old = null
+    try { old = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || 'null') } catch (e) {}
+    var have = {}
+    rows.forEach(function (r) { have[r.key] = 1 })
+    if (old && old.rows) rows = old.rows.filter(function (r) { return !have[r.key] }).concat(rows)
+  }
+  keepDraft(rows)
+}
+if (window.addEventListener) {
+  window.addEventListener('pagehide', saveDraft)
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') saveDraft() })
+}
+// 처음 그린 뒤 한 번: 보관해 둔 줄이 있으면 묻는다
+function offerDraft() {
+  if (restoreOffered) return
+  restoreOffered = true
+  var d = null
+  try { d = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || 'null') } catch (e) {}
+  if (!d || !d.rows || !d.rows.length || d.store !== me.storeId || Date.now() - d.at > 24 * 3600 * 1000) { keepDraft(null); return }
+  var box = $('restoreNote')
+  function close() { box.hidden = true; fill(box, []) }
+  fill(box, [
+    '저장하지 않고 나갔던 줄 ' + d.rows.length + '개가 이 기기에 남아 있습니다. ',
+    button('되살리기', function () {
+      var back = 0
+      d.rows.forEach(function (saved) {
+        var row = Array.prototype.filter.call(document.querySelectorAll('#app [data-key]'), function (r) { return r.getAttribute('data-key') === saved.key })[0]
+        if (!row) return
+        rowFields(row).forEach(function (i, n) {
+          if (saved.values[n] === undefined) return
+          i.value = saved.values[n]
+          if (i.oninput) i.oninput()
+        })
+        row.setAttribute('data-dirty', '1')
+        back++
+      })
+      close(); showDirtyCount()
+      say(back + '줄을 되살렸습니다. 내용을 확인하고 줄마다 [저장]을 눌러 주세요.' + (back < d.rows.length ? ' (그사이 지워진 메뉴 ' + (d.rows.length - back) + '줄은 되살리지 못했습니다.)' : ''))
+    }),
+    ' ',
+    button('버리기', function () { keepDraft(null); close() }),
+  ])
+  box.hidden = false
+}
+
+// 저장됐는지 알 수 없는 줄(M-60): 다시 읽을 때 남기지 않고 서버 값을 보여 준다. 친 값은 알림에 "내가 넣은 값"으로 남긴다
+var unknownRows = []
+function rowText(row) {
+  return rowFields(row).map(function (i) { return i.tagName === 'SELECT' ? (i.options[i.selectedIndex] || {}).text : i.value })
+    .filter(function (v) { return v && String(v).trim() }).join(', ')
 }
 // 저장 안 한 줄이 있는데 화면을 닫거나 새로고침하면 묻는다(M-23). 로그인 끝남·전원 꺼짐은 막지 못한다
 if (window.addEventListener) window.addEventListener('beforeunload', function (ev) {
@@ -353,6 +434,12 @@ function failed(err, what) {
     return
   }
   if (err.network) {
+    // 저장한 줄은 서버에 들어갔을 수도 있다. 남겨 두면 다시 읽어도 서버 값을 덮어 가리므로 표시를 지운다(M-60)
+    if (err.scope && err.scope.getAttribute && err.scope.getAttribute('data-key')) {
+      unknownRows.push(rowText(err.scope))
+      clearDirty(err.scope)
+      showDirtyCount()
+    }
     recheck = true
     showDown(true)
     say(what ? err.message + ' 연결이 돌아오면 다시 읽습니다.'
@@ -378,7 +465,9 @@ function checkHealth() {
     if (recheck && me) {
       recheck = false
       load().then(function () {
-        say('연결이 돌아와 목록을 다시 읽었습니다. 방금 저장한 내용이 보이면 저장된 것이고, 안 보이면 다시 입력해 저장해 주세요.')
+        var mine = unknownRows.length ? ' 내가 넣은 값: ' + unknownRows.join(' / ') : ''
+        unknownRows = []
+        say('연결이 돌아와 목록을 다시 읽었습니다. 방금 저장한 내용이 보이면 저장된 것이고, 안 보이면 다시 입력해 저장해 주세요.' + mine)
       }, function (err) { recheck = !!err.network })
     } else if (me && api.listDevices) {
       api.listDevices(me.storeId).then(function (d) { devices = d; drawTvDown() }, function () {})
@@ -485,6 +574,7 @@ function draw() {
   keepDirty(function () {
     drawCalls(); drawSoldOut(); drawStore(); drawSections(); drawItems(); if (!screensDirty) drawScreens(); drawPos()
   })
+  offerDraft()
 }
 
 // ── 어느 TV 화면에 나오는지 ──
@@ -718,11 +808,18 @@ function drawItems() {
       var sectionId = section.value, hasPhoto = photo.hasPhoto(), longName = name.value.trim().length > 20, orderNo = num(order)
       run(save, function () {
         // 이 화면을 연 뒤 다른 기기에서 이 메뉴를 고치거나 지웠으면 덮어쓰지 않는다(M-12)
-        var check = !m.id ? Promise.resolve() : checkUnchanged(function (now) {
+        // 새 메뉴: 연결이 끊긴 사이 이미 추가됐을 수 있다. 같은 이름이 있으면 한 번 더 묻는다(M-60)
+        var check = !m.id ? checkUnchanged(function (now) {
+          var same = now.items.filter(function (x) { return x.name.trim() === name.value.trim() })[0]
+          if (!same) return null
+          return confirm('"' + same.name + '" 메뉴가 이미 있습니다(방금 연결이 끊겼을 때 추가됐을 수 있습니다). 그래도 하나 더 추가할까요?') ? null
+            : '"' + same.name + '" 메뉴가 이미 있어 추가하지 않았습니다. 목록을 다시 불러와 확인해 주세요.'
+        }, '메뉴 다시 불러오기') : checkUnchanged(function (now) {
           var cur = now.items.filter(function (x) { return x.id === m.id })[0]
           if (!cur) return '다른 기기에서 "' + m.name + '" 메뉴를 지웠습니다. 저장하지 않았습니다. 목록을 다시 불러와 주세요.'
-          return itemSig(cur) === itemSig(m) ? null
-            : '이 화면을 연 뒤 다른 기기에서 "' + m.name + '" 메뉴를 고쳤습니다(이름·가격·구역·순서·사진·딱지·POS 코드 중 하나, 지금 서버: ' + cur.name + ', ' + cur.prices.map(function (x) { return won(x.amount) }).join('/') + '). ' +
+          var diff = itemDiff(m, cur)
+          return !diff.length ? null
+            : '이 화면을 연 뒤 다른 기기에서 "' + m.name + '" 메뉴의 ' + diff.join('·') + '을(를) 고쳤습니다(지금 서버: ' + cur.name + ', ' + cur.prices.map(function (x) { return won(x.amount) }).join('/') + '). ' +
               '덮어쓰지 않으려고 저장하지 않았습니다. 다시 불러온 뒤 다시 고쳐 주세요.'
         }, '메뉴 다시 불러오기')
         return check.then(function () { return photo.get() }).then(function (ph) {
@@ -918,6 +1015,13 @@ function callsOffTv(screens) {
 // 메뉴 한 줄 비교용 문자열(M-12). 품절은 따로 저장하므로 빼고 본다
 function itemSig(m) {
   return JSON.stringify([m.sectionId, m.name, (m.prices || []).map(function (p) { return [p.label || null, p.amount] }), m.order, m.badge || null, m.posCode || null, m.photoUrl || null])
+}
+
+// 다른 기기가 바꾼 칸 이름(M-12). itemSig와 같은 칸을 본다
+function itemDiff(a, b) {
+  var names = ['구역', '이름', '가격', '순서', '딱지', 'POS 코드', '사진']
+  var x = JSON.parse(itemSig(a)), y = JSON.parse(itemSig(b))
+  return names.filter(function (n, i) { return JSON.stringify(x[i]) !== JSON.stringify(y[i]) })
 }
 
 // 화면 구성 비교용 문자열(M-51). 순서·빈 값 차이는 무시한다

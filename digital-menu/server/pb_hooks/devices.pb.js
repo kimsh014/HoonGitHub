@@ -120,10 +120,23 @@ routerAdd("POST", "/api/menuboard/devices/{id}/config/undo", (e) => {
   return e.json(200, { rev: device.getInt("rev"), desired: desired })
 }, $apis.requireAuth("users", "_superusers"))
 
+// 지금 설정 확정(B-59). A/S 기사가 일을 마칠 때 누른다. 직전 설정을 지워, 다음 날 [되돌리기]가 기사의 중간 시험값으로 가지 않게 한다.
+routerAdd("POST", "/api/menuboard/devices/{id}/config/confirm", (e) => {
+  const lib = require(`${__hooks}/devices_lib.js`)
+  const device = lib.ownDevice(e.app, e)
+  lib.logConfirm(e, device)
+  e.app.save(device)
+  return e.json(200, { ok: true })
+}, $apis.requireAuth("users", "_superusers"))
+
 // 메뉴판 앱 다시 켜기
 routerAdd("POST", "/api/menuboard/devices/{id}/restart", (e) => {
   const lib = require(`${__hooks}/devices_lib.js`)
   const device = lib.ownDevice(e.app, e)
+  // 끊긴 TV에 보내면 요청이 쌓였다가 다음 날 켜지자마자 한 번 더 꺼졌다 켜진다(B-60). 연결된 TV에만 보낸다
+  if (lib.now() - device.getInt("last_seen") > lib.ONLINE_SECONDS) {
+    throw new ApiError(409, "TV가 꺼져 있거나 연결이 끊겨 다시 켜기를 보내지 않았습니다. TV 전원·랜선을 확인해 주세요(보드를 바꿨으면 옛 TV는 목록에서 지우세요).")
+  }
   // 다시 켜기를 연달아 누르면 TV가 계속 꺼졌다 켜진다. 같은 TV는 1분에 한 번만(B-58)
   const key = "menuboard_restart_" + device.id
   const last = e.app.store().get(key) || 0
