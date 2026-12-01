@@ -44,8 +44,8 @@ function Ask([string]$prompt, [string]$default = '') {
     return $a.Trim()
 }
 
-function Ask-Secret([string]$prompt) {
-    if ($env:HWTEST_PASSWORD) { return (ConvertTo-SecureString $env:HWTEST_PASSWORD -AsPlainText -Force) }
+function Ask-Secret([string]$prompt, [switch]$NoEnv) {
+    if ($env:HWTEST_PASSWORD -and -not $NoEnv) { return (ConvertTo-SecureString $env:HWTEST_PASSWORD -AsPlainText -Force) }
     if (-not $script:Interactive) { return $null }
     return (Read-Host $prompt -AsSecureString)
 }
@@ -220,6 +220,7 @@ function Ensure-Login([switch]$Superuser) {
     }
     if ($env:HWTEST_EMAIL -and -not $Superuser) {
         $kind = if ($env:HWTEST_KIND) { $env:HWTEST_KIND } else { 'users' }
+        if ($kind -eq '_superusers' -and -not (Server-IsLocal)) { Say '   HWTEST_KIND=_superusers 는 POS기에서만 씁니다(비밀번호를 보내지 않음).' 'Yellow'; return $false }
         if (Auth-With $kind $env:HWTEST_EMAIL (Ask-Secret '')) { return $true }
     }
     if (-not $script:Interactive) { return $false }
@@ -234,11 +235,16 @@ function Ensure-Login([switch]$Superuser) {
             $email = Ask '   A/S 관리자 이메일 [as@poswing.local]' 'as@poswing.local'
             $kind = '_superusers'
         } else {
-            $email = Ask '   매장 계정(사장님) 이메일 (A/S 관리자로 하려면 as@poswing.local)'
+            $hint = if (Server-IsLocal) { ' (A/S 관리자로 하려면 as@poswing.local)' } else { '' }
+            $email = Ask "   매장 계정(사장님) 이메일$hint"
             if (-not $email) { return $false }
             $kind = if ($email -like 'as@*') { '_superusers' } else { 'users' }
+            if ($kind -eq '_superusers' -and -not (Server-IsLocal)) {
+                Say '   A/S 관리자 로그인은 POS기에서만 됩니다(비밀번호를 보내지 않음). 매장 계정을 넣으세요.' 'Yellow'
+                continue
+            }
         }
-        $pw = Ask-Secret '   비밀번호(화면에 안 보임)'
+        $pw = Ask-Secret '   비밀번호(화면에 안 보임)' -NoEnv:($kind -eq '_superusers')
         if (Auth-With $kind $email $pw) { Say "   로그인했습니다($kind)." 'Green'; return $true }
         if ($script:AuthCode -eq 403) {
             Say "   서버가 거절했습니다: $($script:AuthError)" 'Red'
@@ -890,16 +896,25 @@ $script:Checks['tv.openAdb'] = {
     $min = if ($a -and $a.minutes) { [int]$a.minutes } else { 30 }
     $tv = Pick-Tv 'A/S 연결을 열 TV를 고르세요.'
     if (-not $tv) { return (Res 'fail' 'TV가 없음') }
-    $r = Api 'POST' "/api/menuboard/devices/$($tv.id)/adb" @{ minutes = $min }
-    if ($r.code -eq 403 -or $r.code -eq 400) {
+    # POS기 TV 관리 화면에서 이미 열어 둔 연결이면(다른 노트북 시험) 다시 열지 않고 바로 붙는다. 이 시험이 연 것이 아니니 끝날 때 잠그지도 않는다.
+    $already = ($tv.reported -and $tv.reported.adb -eq $true)
+    if ($already) {
+        Say '   이 TV는 A/S 연결이 이미 열려 있습니다. 바로 붙습니다(끝나면 POS기 TV 관리 화면에서 잠그세요).' 'Yellow'
+        $r = @{ ok = $true }
+    } else {
+        $r = Api 'POST' "/api/menuboard/devices/$($tv.id)/adb" @{ minutes = $min }
+    }
+    if (-not $already -and ($r.code -eq 403 -or $r.code -eq 400)) {
         Say "   매장 계정으로는 열 수 없습니다: $($r.json.message)" 'Yellow'
         if (Ensure-Login -Superuser) { $r = Api 'POST' "/api/menuboard/devices/$($tv.id)/adb" @{ minutes = $min } }
         elseif (-not (Server-IsLocal)) { return (Res 'skip' 'A/S 관리자 로그인은 POS기에서만 됨: 이 단계는 POS기에서 돌리거나, TV 관리 화면(POS기 127.0.0.1)에서 A/S 연결을 연 뒤 다시 하세요') }
     }
     if (-not $r.ok) { return (Res 'fail' "A/S 연결 열기 실패 HTTP $($r.code): $($r.body)") }
-    $script:AdbOpened += $tv.id
-    $script:Run | Add-Member -NotePropertyName adbOpened -NotePropertyValue @(@($script:Run.adbOpened) + $tv.id | Where-Object { $_ } | Select-Object -Unique) -Force
-    Save-Run
+    if (-not $already) {
+        $script:AdbOpened += $tv.id
+        $script:Run | Add-Member -NotePropertyName adbOpened -NotePropertyValue @(@($script:Run.adbOpened) + $tv.id | Where-Object { $_ } | Select-Object -Unique) -Force
+        Save-Run
+    }
     Say '   TV가 A/S 연결을 켜기를 기다립니다(최대 40초)…'
     $rec = $null
     $sw = [Diagnostics.Stopwatch]::StartNew()
@@ -1128,6 +1143,10 @@ $script:Checks['adb.foreign'] = {
     }
     $d = "새 키로 adb connect $serial → '$($c.out)', 상태 '$state'"
     if ($state -eq 'device') { return (Res 'fail' "$d — 허용 없이 바로 붙음(ro.adb.secure 꺼짐)") }
+    # 포트가 닫혀 접속 자체가 안 되면 인증을 시험한 것이 아니다(점검표 M-66). 합격으로 치지 않는다.
+    if ($state -notmatch 'unauthorized' -and ([string]$c.out) -notmatch 'unauthorized|authenticate|connected to') {
+        return (Res 'skip' "$d — TV에 접속하지 못해 인증을 시험하지 못함. POS기 TV 관리 화면에서 A/S 연결이 '열림'인지 보고 다시 하세요")
+    }
     return (Res 'pass' "$d — 허용 없이는 못 붙음(TV에 허용 창이 떴는지 사람이 봅니다)")
 }
 
