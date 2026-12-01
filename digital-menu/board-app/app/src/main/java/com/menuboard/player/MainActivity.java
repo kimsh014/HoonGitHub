@@ -717,7 +717,10 @@ public class MainActivity extends Activity {
                 String.valueOf(d.optInt("brightness", prefs.getInt("brightness", -1))));
         if (err != null || look != null) prefs.edit().putString("note", err != null ? err : look).apply();
         // B-53: 방향만 바꿔도 격자·번호 띠를 세로/가로 기준으로 다시 그려야 한다(WebView만 돌면 가로 배치가 남음)
-        if (isPortrait(oldRot) != isPortrait(prefs.getInt("rotation", 0))) reload = true;
+        if (isPortrait(oldRot) != isPortrait(prefs.getInt("rotation", 0))) {
+            reload = true;
+            lastArchive = 0; // 저장 화면(last.mht)도 새 방향 배치로 곧 바꾼다(10분 기다리지 않음)
+        }
         applyLook();
         Log.i(TAG, "원격 설정 적용 (" + rev + ")");
         String next = d.optString("server", "");
@@ -874,9 +877,11 @@ public class MainActivity extends Activity {
             if (err == null) done.add("서버·화면·배율"); else errors.add(UsbConfig.lines(m, "server", "screen", "zoom") + err);
         }
         if (m.containsKey("rotation") || m.containsKey("brightness")) {
+            int oldRot = prefs.getInt("rotation", 0);
             String look = saveLook(prefs, get(m, "rotation", String.valueOf(prefs.getInt("rotation", 0))),
                     get(m, "brightness", String.valueOf(prefs.getInt("brightness", -1))));
             if (look == null) done.add("방향·밝기"); else errors.add(UsbConfig.lines(m, "rotation", "brightness") + look);
+            if (isPortrait(oldRot) != isPortrait(prefs.getInt("rotation", 0))) lastArchive = 0; // 저장 화면도 새 방향으로
         }
         if (m.containsKey("as")) {
             try {

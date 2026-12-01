@@ -108,7 +108,11 @@ function load() {
     return Promise.resolve(board).then(function () { allDevices = res.items; draw(res.items) })
   })
 }
-function tvScreen(d) { var r = d.reported || {}, want = d.desired || {}; return want.screen || r.screen || null }
+// 이 TV가 띄우는(띄울) 화면 번호. 보낸 설정이 아직 반영 전이면 보낸 값(메뉴판 수정 화면의 listDevices와 같은 기준)
+function tvScreen(d) {
+  var r = d.reported || {}, want = d.desired || {}
+  return ((d.rev || 0) > (r.rev || 0) && want.screen) || r.screen || want.screen || null
+}
 function hasScreen(no) { return screens.some(function (s) { return s.no === no }) }
 // 이 TV의 화면 번호를 no로 바꾸면 손님에게 문제가 되는 점(M-48). 없으면 빈 배열
 function screenProblems(d, no) {
@@ -117,7 +121,10 @@ function screenProblems(d, no) {
   if (!hasScreen(no)) out.push(no + '번 화면이 없습니다. 이 TV에는 메뉴 대신 매장 이름만 나옵니다. 메뉴판 수정 화면의 화면 구성에서 먼저 만들어 주세요.')
   var calls = screens.filter(function (s) { return s.type === 'calls' || s.callBand })
   if (calls.length) {
-    var shown = allDevices.map(function (x) { return x.id === d.id ? no : tvScreen(x) })
+    // 하루 넘게 소식 없는 옛 TV 기록은 세지 않는다(M-50)
+    var now = Math.floor(Date.now() / 1000)
+    var shown = allDevices.filter(function (x) { return x.id === d.id || now - x.last_seen < 24 * 3600 })
+      .map(function (x) { return x.id === d.id ? no : tvScreen(x) })
     if (!calls.some(function (s) { return shown.indexOf(s.no) >= 0 })) {
       out.push('이렇게 바꾸면 번호를 보여 주는 화면(' + calls.map(function (s) { return s.no }).join('·') + '번)을 띄운 TV가 없어 번호를 불러도 손님이 못 봅니다.')
     }

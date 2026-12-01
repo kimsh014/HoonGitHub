@@ -472,7 +472,14 @@ function placement(draft) {
   return r
 }
 // TV가 한 대뿐인 매장(가로 TV 1대). 화면을 더 만들어도 그 TV는 한 화면만 띄우므로 고치는 방법이 다르다(M-38)
-function oneTv() { return !!devices && devices.length <= 1 }
+// 하루 넘게 소식 없는 옛 TV 기록(보드 교체·재등록, R-8)은 "TV 기준" 판단에서 뺀다(M-50). 목록을 모르면 null
+function liveTvs() {
+  if (!devices) return null
+  var now = Date.now() / 1000
+  return devices.filter(function (d) { return !d.lastSeen || now - d.lastSeen < TV_FORGET_SECONDS })
+}
+// TV가 한 대뿐인 매장. TV가 아직 0대면 한 대로 보지 않는다
+function oneTv() { var live = liveTvs(); return !!live && live.length === 1 }
 // 이 화면에서 개수를 넘어 통째로 빠지는 구역 이름. 구역 순서대로 칸을 채우므로 뒤쪽 구역이 통째로 빠진다
 function droppedSections(screen, items) {
   var order = screenOrder(screen, items), first = {}, rest = {}
@@ -780,10 +787,19 @@ function menuCount(s) {
 // TV에 실제로 띄운 화면 중에 번호를 보여 주는 화면이 없으면 알릴 문구(M-48). TV 목록을 모르거나 괜찮으면 null
 function callsOffTv(screens) {
   var tvNos = {}
-  ;(devices || []).forEach(function (d) { if (d.screen != null) tvNos[d.screen] = true })
+  var live = liveTvs() || []
+  live.forEach(function (d) { if (d.screen != null) tvNos[d.screen] = true })
   if (!Object.keys(tvNos).length) return null
   var calls = screens.filter(showsCalls)
-  if (!calls.length || calls.some(function (s) { return tvNos[s.no] })) return null
+  if (!calls.length) return null
+  if (calls.some(function (s) { return tvNos[s.no] })) {
+    // 번호 화면을 띄운 TV가 모두 꺼져 있다(90초 넘게 소식 없음)
+    var now = Date.now() / 1000
+    var off = live.filter(function (d) { return calls.some(function (s) { return s.no === d.screen }) })
+    if (off.some(function (d) { return !d.lastSeen || now - d.lastSeen < TV_DOWN_SECONDS })) return null
+    return '번호를 보여 주는 화면을 띄운 TV(' + off.map(function (d) { return d.name || '이름 없는 TV' }).join(', ') +
+      ')가 꺼져 있거나 연결이 끊겼습니다. 번호를 불러도 손님이 못 볼 수 있습니다.'
+  }
   return '번호를 보여 주는 화면(' + nos(calls) + '번)을 띄운 TV가 없습니다. TV에 나오는 ' + Object.keys(tvNos).join('·') +
     '번 화면에는 번호가 나오지 않아 번호를 불러도 손님이 못 봅니다. 그 화면에 번호 띠를 켜거나 TV 관리 화면에서 화면 번호를 바꿔 주세요.'
 }
@@ -850,7 +866,8 @@ function keepForUndo(screens) {
 var preview = { no: 0, portrait: false }
 // 이 화면을 띄운 TV의 방향(B-52). 세로로 건 TV(90·270)면 true, 가로면 false, 띄운 TV를 모르면 null
 function tvPortrait(no) {
-  var on = (devices || []).filter(function (d) { return d.screen === no })
+  var on = (liveTvs() || []).filter(function (d) { return d.screen === no })
+    .sort(function (a, b) { return (b.lastSeen || 0) - (a.lastSeen || 0) }) // 가장 최근에 붙은 TV 방향
   if (!on.length) return null
   return on[0].rotation === 90 || on[0].rotation === 270
 }
@@ -859,7 +876,7 @@ function openPreview(no, fromTv) {
   var tv = fromTv ? tvPortrait(no) : null
   if (tv != null) preview.portrait = tv
   var url = './?screen=' + no
-  $('pvTitle').textContent = no + '번 화면 미리보기' + (tv == null ? '' : tv ? ' (이 화면을 띄운 세로 TV 기준)' : ' (이 화면을 띄운 가로 TV 기준)')
+  $('pvTitle').textContent = no + '번 화면 미리보기' + (tv == null ? (fromTv ? ' (띄운 TV 없음)' : '') : tv ? ' (이 화면을 띄운 세로 TV 기준)' : ' (이 화면을 띄운 가로 TV 기준)')
   $('pvOpen').href = url
   fill($('pvFrame'), [el('iframe', { src: url, title: no + '번 화면 미리보기' })])
   $('preview').hidden = false

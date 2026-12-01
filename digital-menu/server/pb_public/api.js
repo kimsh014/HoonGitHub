@@ -408,9 +408,10 @@
   function listDevices(storeId) {
     return list('devices', "store='" + storeId + "'", 'name').then(function (rows) {
       return rows.map(function (d) {
-        var screen = (d.reported && d.reported.screen) || (d.desired && d.desired.screen) || null
-        // 방향: 보낸 설정이 아직 반영 전이면 보낸 값을 쓴다(미리보기를 그 TV 방향으로 연다, B-52)
+        // 보낸 설정이 아직 TV에 반영 전이면 보낸 값을 쓴다(TV 관리 화면과 같은 기준, M-48). 방향은 미리보기를 그 TV 방향으로 여는 데 쓴다(B-52)
         var r = d.reported || {}, want = d.desired || {}
+        var pending = (d.rev || 0) > (r.rev || 0)
+        var screen = (pending && want.screen) || r.screen || want.screen || null
         var rotation = want.rotation != null && (d.rev || 0) > (r.rev || 0) ? want.rotation : (r.rotation != null ? r.rotation : (want.rotation || 0))
         return { id: d.id, name: d.name || '', screen: screen, rotation: +rotation || 0, lastSeen: d.last_seen || 0 }
       })
