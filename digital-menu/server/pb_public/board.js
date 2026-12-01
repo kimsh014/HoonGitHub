@@ -106,7 +106,7 @@
   })
 
   // 서버(POS기) 시계와 TV 시계 차이(B-55). 첫 화면 깜빡임을 "부른 지 30초"로 재는데, 부른 시각은 서버 시계라서
-  // 정전 복구 직후처럼 TV 시계가 틀린 때도 맞게 잰다. index.html이 window.serverClockGapMs를 더해 쓴다.
+  // 정전 복구 직후처럼 TV 시계가 틀린 때도 맞게 잰다. index.html이 window.serverNowMs()로 쓴다.
   var clockAt = 0
   function measureClock() {
     if (!api.health) return Promise.resolve()

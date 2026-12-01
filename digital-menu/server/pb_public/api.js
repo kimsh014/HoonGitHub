@@ -84,13 +84,20 @@
 
   // body가 FormData면 파일과 함께 multipart로, 아니면 JSON으로 보낸다. guest면 로그인 정보를 싣지 않는다.
   // 실패하면 Error(한국어 문장)를 던진다. err.status는 HTTP 상태(서버에 닿지 못했으면 0, err.network = true).
+  var REQUEST_MS = 20000, REQUEST_FORM_MS = 90000
   function request(method, path, body, guest) {
     var headers = {}
     var auth = guest ? null : loadAuth()
     var isForm = typeof FormData !== 'undefined' && body instanceof FormData
     if (auth) headers.Authorization = auth.token
     if (body && !isForm) headers['Content-Type'] = 'application/json'
-    return fetch(BASE + path, { method: method, headers: headers, body: body ? (isForm ? body : JSON.stringify(body)) : undefined })
+    // 약한 와이파이에서 요청이 실패도 없이 멈추면 "저장 중…"이 끝나지 않으므로 시간 제한을 둔다(M-57).
+    // 사진을 올리는 요청은 길게. 시간이 지나면 끊김(err.network)으로 다룬다(보낸 요청은 서버에 닿았을 수도 있다)
+    var sent = fetch(BASE + path, { method: method, headers: headers, body: body ? (isForm ? body : JSON.stringify(body)) : undefined })
+    var limit = new Promise(function (resolve, reject) {
+      setTimeout(function () { reject(new Error('timeout')) }, isForm ? REQUEST_FORM_MS : REQUEST_MS)
+    })
+    return Promise.race([sent, limit])
       .then(function (res) {
         return res.text().then(function (text) {
           var data = {}

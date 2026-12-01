@@ -293,10 +293,10 @@ function run(btn, work, done, busyText) {
 
 // 저장 직전에 서버의 지금 내용을 다시 읽어, 이 화면을 연 뒤 다른 기기가 바꿨는지 본다(M-51·M-12).
 // changed(board)가 문구를 돌려주면 저장하지 않는다. 읽기가 네트워크로 실패하면 아직 아무것도 저장하지 않은 것이다(M-55).
-function checkUnchanged(changed) {
+function checkUnchanged(changed, reloadLabel) {
   return api.getBoard(me.storeId).then(function (now) {
     var text = changed(now)
-    if (text) { var e = new Error(text); e.conflict = true; throw e }
+    if (text) { var e = new Error(text); e.conflict = true; e.reloadLabel = reloadLabel; throw e }
   }, function (err) {
     if (err.network) err.preCheck = true
     throw err
@@ -316,7 +316,7 @@ function failed(err, what) {
   if (err.conflict) {
     say(err.message)
     $('msg').appendChild(document.createTextNode(' '))
-    $('msg').appendChild(button('지금 구성 다시 불러오기', function () {
+    $('msg').appendChild(button(err.reloadLabel || '지금 구성 다시 불러오기', function () {
       if (document.querySelector("#app [data-dirty]") && !confirm('다시 불러오면 이 화면에서 고치던 내용은 사라집니다. 다시 불러올까요?')) return
       load().then(function () { say('서버의 지금 내용을 다시 불러왔습니다.') }, function (e) { failed(e, '읽기') })
     }))
@@ -685,9 +685,9 @@ function drawItems() {
           var cur = now.items.filter(function (x) { return x.id === m.id })[0]
           if (!cur) return '다른 기기에서 "' + m.name + '" 메뉴를 지웠습니다. 저장하지 않았습니다. 목록을 다시 불러와 주세요.'
           return itemSig(cur) === itemSig(m) ? null
-            : '이 화면을 연 뒤 다른 기기에서 "' + m.name + '" 메뉴를 고쳤습니다(지금 서버: ' + cur.name + ', ' + cur.prices.map(function (x) { return won(x.amount) }).join('/') + '). ' +
+            : '이 화면을 연 뒤 다른 기기에서 "' + m.name + '" 메뉴를 고쳤습니다(이름·가격·구역·순서·사진·딱지·POS 코드 중 하나, 지금 서버: ' + cur.name + ', ' + cur.prices.map(function (x) { return won(x.amount) }).join('/') + '). ' +
               '덮어쓰지 않으려고 저장하지 않았습니다. 다시 불러온 뒤 다시 고쳐 주세요.'
-        })
+        }, '메뉴 다시 불러오기')
         return check.then(function () { return photo.get() }).then(function (ph) {
           return api.saveItem(me.storeId, {
             id: m.id, sectionId: sectionId, name: name.value, prices: prices, order: num(order),
@@ -801,7 +801,10 @@ function drawScreens() {
           return out
         }))
       })
-    }, '화면 구성을 저장했습니다.').then(function (ok) { if (!ok) allowHidden.checked = false })
+    }, '화면 구성을 저장했습니다.').then(function (ok) {
+      if (!ok) allowHidden.checked = false
+      else undoAfter = screensSig(board.screens) // run이 저장 뒤 다시 읽은 구성
+    })
   })
   var allowHidden = el('input', { type: 'checkbox' })
   var allowPart = el('label', { className: 'warn', hidden: true }, [allowHidden, '번호가 TV에 안 나와도 저장'])
@@ -817,9 +820,11 @@ function drawScreens() {
     var back = undo
     run(undoBtn, function () {
       // 그사이 다른 기기에서 바꿨으면 되돌리지 않는다(M-51)
+      // 비교 기준은 내가 저장한 직후의 구성(undoAfter). 다시 불러온 뒤의 구성과 비교하면 다른 기기의 변경을 지운다(M-51)
       return checkUnchanged(function (now) {
-        return screensSig(now.screens) === screensSig(board.screens) ? null
-          : '다른 기기에서 화면 구성을 또 바꿔서 되돌리지 않았습니다. 지금 구성을 다시 불러온 뒤 고쳐 주세요.'
+        if (screensSig(now.screens) === undoAfter) return null
+        undo = null // 이 되돌리기는 더는 맞지 않는다
+        return '내가 저장한 뒤 다른 기기에서 화면 구성을 또 바꿔서 되돌리지 않았습니다. 지금 구성을 다시 불러온 뒤 고쳐 주세요.'
       }).then(function () { return api.saveScreens(me.storeId, back) })
     }, '화면 구성을 되돌렸습니다.', '되돌리는 중…')
       .then(function (ok) { if (ok) { undo = null; drawScreens() } })
@@ -921,6 +926,7 @@ function screenWarnings(screens, seen) {
 
 // 직전 화면 구성(saveScreens에 넣을 모양). 이 화면을 연 동안만 기억한다.
 var undo = null
+var undoAfter = null // 내가 저장한 직후의 화면 구성 비교 값. 되돌리기 전에 서버가 이것과 같아야 한다
 function keepForUndo(screens) {
   return Promise.all(screens.map(function (s) {
     var out = { no: s.no, type: s.type, callBand: !!s.callBand, sectionIds: s.sectionIds || [], lines: s.lines || [] }
