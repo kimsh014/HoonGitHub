@@ -92,9 +92,23 @@ async function main() {
   o = await ok('보고', 'POST', '/api/menuboard/devices/report', { reported: { rev: 0 } }, tv)
   assert.strictEqual(o.rev, 2)
   assert.deepStrictEqual(o.desired, { screen: 2, rotation: 90, brightness: 70, zoom: 150 })
+  // 마지막 변경 기록과 직전 설정으로 되돌리기(B-58). TV에는 기록을 보내지 않는다
+  assert.strictEqual(o.config_log, undefined)
+  let rec = await ok('TV 목록', 'GET', `/api/collections/devices/records/${reg.id}`, null, owner)
+  assert.ok(rec.config_log.at > 0 && rec.config_log.by && !rec.config_log.undo, JSON.stringify(rec.config_log))
+  assert.deepStrictEqual(rec.config_log.prev.desired, { screen: 2, rotation: 90, brightness: 70 })
+  await ok('되돌리기', 'POST', `/api/menuboard/devices/${reg.id}/config/undo`, null, owner)
+  o = await ok('보고', 'POST', '/api/menuboard/devices/report', { reported: { rev: 2 } }, tv)
+  assert.deepStrictEqual([o.rev, o.desired], [3, { screen: 2, rotation: 90, brightness: 70 }])
+  rec = await ok('TV 목록', 'GET', `/api/collections/devices/records/${reg.id}`, null, owner)
+  assert.strictEqual(rec.config_log.undo, true)
+  await ok('되돌리기를 되돌리기', 'POST', `/api/menuboard/devices/${reg.id}/config/undo`, null, owner)
+  o = await ok('보고', 'POST', '/api/menuboard/devices/report', {}, tv)
+  assert.deepStrictEqual(o.desired, { screen: 2, rotation: 90, brightness: 70, zoom: 150 })
 
   // ── 재시작·캡처·A/S 연결 ──
   await ok('재시작', 'POST', `/api/menuboard/devices/${reg.id}/restart`, null, owner)
+  await fails('재시작 연달아(1분에 한 번)', 429, 'POST', `/api/menuboard/devices/${reg.id}/restart`, null, owner)
   const shotReq = await ok('캡처 요청', 'POST', `/api/menuboard/devices/${reg.id}/shot`, null, owner)
   // A/S 연결은 A/S 관리자(superuser)만 열고(최대 60분), 사장님 계정은 잠그기만 한다(점검표 R-1)
   const asAdmin = auth((await ok('A/S 관리자 로그인', 'POST', '/api/collections/_superusers/auth-with-password', { identity: 'admin@menu.test', password: 'password-1234' })).token)

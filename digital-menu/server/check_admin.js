@@ -50,6 +50,7 @@ async function main(browser) {
     return call('GET', url, null, { Authorization: token })
   }
   const items = async () => (await api('/api/collections/items/records?sort=sort_order')).items
+  const send0 = async (method, url, body) => { await api('/api/collections/items/records'); return call(method, url, body, { Authorization: token }) }
 
   // ── 첫 계정 ──
   await page.goto(BASE + '/admin.html')
@@ -226,14 +227,27 @@ async function main(browser) {
   await page.reload()
   await page.locator('#screens .warn', { hasText: '카운터 TV는 3번 화면을 띄우고 있는데 3번 화면이 없습니다' }).waitFor({ timeout: 10000 })
 
-  // ── 저장 안 한 다른 줄이 있으면 묻는다 (M-23) ──
+  // ── 여러 줄을 고쳐 두고 한 줄씩 저장해도 다른 줄의 수정은 남는다 (M-23, M-58) ──
+  const beforeDialogs = dialogs.length
   await page.locator('#items .row').first().locator('input[placeholder="메뉴 이름"]').fill('고친이름')
-  answers.push('dismiss')
-  await page.locator('#store').getByRole('button', { name: '저장' }).click()
-  await msg('저장하지 않았습니다')
-  assert.match(dialogs[dialogs.length - 1], /저장하지 않은 다른 수정이 1곳 있습니다/)
+  await page.locator('#sections .row').first().locator('input[placeholder="구역 이름"]').fill('커피와 차')
+  await page.locator('#dirtyNote', { hasText: '저장 안 한 줄 2개' }).waitFor({ timeout: 5000 })
+  await page.locator('#sections .row').first().getByRole('button', { name: '저장' }).click()
+  await msg('저장 안 한 다른 1줄은 아직 저장되지 않았습니다')
+  await idle()
+  assert.strictEqual(dialogs.length, beforeDialogs) // 확인 창 없이 저장된다
+  assert.strictEqual((await api('/api/collections/sections/records')).items[0].name, '커피와 차')
   assert.strictEqual(await page.locator('#items .row').first().locator('input[placeholder="메뉴 이름"]').inputValue(), '고친이름')
-  console.log('  없는 화면을 띄운 TV 경고, 저장 안 한 줄이 있으면 확인')
+  await page.locator('#dirtyNote', { hasText: '저장 안 한 줄 1개' }).waitFor({ timeout: 5000 })
+  await page.locator('#items .row').first().getByRole('button', { name: '저장' }).click()
+  await msg('메뉴를 저장했습니다')
+  await idle()
+  assert.strictEqual((await items())[0].name, '고친이름')
+  assert.ok(await page.locator('#dirtyNote').isHidden())
+  await send0('PATCH', `/api/collections/sections/records/${(await api('/api/collections/sections/records')).items[0].id}`, { name: '커피' })
+  await send0('PATCH', `/api/collections/items/records/${(await items())[0].id}`, { name: '아메리카노' })
+  await page.reload()
+  console.log('  없는 화면을 띄운 TV 경고, 여러 줄을 고쳐도 한 줄씩 저장(다른 줄 유지)')
 
   // ── 화면 상한을 넘는 메뉴 안내 (M-38) ──
   const send = async (method, url, body, who) => call(method, url, body, { Authorization: who || token })
@@ -332,11 +346,17 @@ async function main(browser) {
   const firstItem = (await items())[0]
   const itemRow = page.locator('#items .row').first()
   await itemRow.locator('input[placeholder="메뉴 이름"]').fill('내가고친이름')
+  await page.locator('#sections .row').first().locator('input[placeholder="구역 이름"]').fill('저장안한구역')
   await send('PATCH', `/api/collections/items/records/${firstItem.id}`, { name: '아내가고친이름' })
   await itemRow.getByRole('button', { name: '저장' }).click()
   await msg('다른 기기에서')
   assert.match(await page.textContent('#msg'), /지금 서버: 아내가고친이름/)
   assert.strictEqual((await items())[0].name, '아내가고친이름')
+  // [메뉴 다시 불러오기]는 그 줄만 서버 내용으로 바꾸고 저장 안 한 다른 줄은 둔다(M-12)
+  await page.locator('#msg').getByRole('button', { name: '메뉴 다시 불러오기' }).click()
+  await msg('서버의 지금 내용을 다시 불러왔습니다')
+  assert.strictEqual(await page.locator('#items .row').first().locator('input[placeholder="메뉴 이름"]').inputValue(), '아내가고친이름')
+  assert.strictEqual(await page.locator('#sections .row').first().locator('input[placeholder="구역 이름"]').inputValue(), '저장안한구역')
   await send('PATCH', `/api/collections/items/records/${firstItem.id}`, { name: firstItem.name })
   // TV 관리 화면: 없는 화면 번호·번호 화면을 띄운 TV가 없어지는 번호를 보내려 하면 묻는다(M-48)
   await page.goto(BASE + '/devices.html')

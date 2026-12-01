@@ -181,6 +181,25 @@ function card(d) {
   if (r.starts > 1) box.appendChild(el('div', '오늘 ' + r.starts + '번 켜짐' + (r.upSeconds != null ? ' · 마지막으로 켜진 때 ' + ago(d.last_seen - r.upSeconds) : '') +
     (r.starts >= 4 ? ' — 자꾸 다시 켜집니다. 전원 어댑터·플러그를 확인하고, 계속되면 A/S에 알려 주세요' : ''), r.starts >= 4 ? 'off' : 'muted'))
   if (r.note) box.appendChild(el('div', '알림: ' + r.note, 'off'))
+  // 마지막 설정 변경: 언제·어느 기기에서(B-58). 직원이 모르게 화면 번호·방향을 바꿨는지 사장님이 알 수 있게
+  var log = d.config_log
+  if (log && log.at) {
+    var who = (log.admin ? 'A/S 관리자 · ' : '') + (log.by || '알 수 없는 기기') + (log.ip ? ' (' + log.ip + ')' : '')
+    var logLine = el('div', '마지막 설정 변경: ' + ago(log.at) + ', ' + who + (log.undo ? ' — 되돌리기' : ''), 'muted')
+    if (log.prev) {
+      var undoBtn = el('button', '직전 설정으로 되돌리기')
+      undoBtn.onclick = function () {
+        var p = log.prev.desired || {}
+        if (!confirm(d.name + '의 설정을 바꾸기 전으로 되돌릴까요?\n' + (p.screen != null ? '화면 ' + p.screen : '') + (p.rotation != null ? ' · 방향 ' + p.rotation + '°' : '') +
+          (p.zoom != null ? ' · 배율 ' + p.zoom + '%' : ''))) return
+        call('POST', devicePath(d.id, 'config/undo')).then(function () { say(d.name + ': 직전 설정으로 되돌렸습니다. 15초 안팎 뒤 TV에 반영됩니다.'); load() })
+          .catch(function (err) { say('되돌리기 실패: ' + err.message) })
+      }
+      logLine.appendChild(document.createTextNode(' '))
+      logLine.appendChild(undoBtn)
+    }
+    box.appendChild(logLine)
+  }
   var cur = tvScreen(d)
   if (screens && cur != null && !hasScreen(cur)) box.appendChild(el('div', cur + '번 화면이 없어 이 TV에는 매장 이름만 나옵니다. 화면 번호를 바꾸거나 메뉴판 수정 화면에서 화면을 만들어 주세요.', 'off'))
   if (r.usb) box.appendChild(el('div', 'USB 설정 파일: ' + r.usb, 'muted'))

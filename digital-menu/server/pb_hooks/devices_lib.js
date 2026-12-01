@@ -120,6 +120,20 @@ function orders(device) {
   }
 }
 
+// TV 설정을 바꾼 때·기기와 바꾸기 전 설정을 남긴다(B-58). before = { name, desired }
+function logConfig(e, device, before, undo) {
+  const safety = require(`${__hooks}/safety_lib.js`)
+  device.set("config_log", {
+    at: now(),
+    by: safety.deviceName(e.request.header.get("User-Agent")),
+    ip: String(e.realIP() || ""),
+    admin: e.hasSuperuserAuth(), // A/S 관리자 로그인으로 바꿈
+    undo: !!undo,
+    prev: { name: before.name, desired: before.desired },
+  })
+}
+
 module.exports = {
   MAX_DEVICES, MAX_SHOT, MAX_ADB_MINUTES, now, deviceByToken, ownDevice, storeForRegister, str, cleanReported, cleanDesired, orders,
+  logConfig,
 }

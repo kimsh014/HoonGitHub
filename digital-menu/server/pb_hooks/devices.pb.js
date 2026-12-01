@@ -84,17 +84,39 @@ routerAdd("POST", "/api/menuboard/devices/{id}/config", (e) => {
     if (!name) throw new BadRequestError("TV 이름을 적어 주세요.")
     device.set("name", name)
   }
-  const desired = lib.cleanDesired(body, JSON.parse(device.getString("desired") || "null"))
+  const before = { name: device.getString("name"), desired: JSON.parse(device.getString("desired") || "null") }
+  const desired = lib.cleanDesired(body, before.desired)
   device.set("desired", desired)
   device.set("rev", device.getInt("rev") + 1)
+  lib.logConfig(e, device, before, false)
   e.app.save(device)
   return e.json(200, { rev: device.getInt("rev"), desired: desired })
+}, $apis.requireAuth("users", "_superusers"))
+
+// 직전 설정으로 되돌리기(B-58). 마지막 변경 한 번만 되돌린다(되돌린 것을 다시 되돌리면 되돌리기 전으로).
+routerAdd("POST", "/api/menuboard/devices/{id}/config/undo", (e) => {
+  const lib = require(`${__hooks}/devices_lib.js`)
+  const device = lib.ownDevice(e.app, e)
+  const log = JSON.parse(device.getString("config_log") || "null")
+  if (!log || !log.prev) throw new BadRequestError("되돌릴 설정이 없습니다.")
+  const before = { name: device.getString("name"), desired: JSON.parse(device.getString("desired") || "null") }
+  if (log.prev.name) device.set("name", log.prev.name)
+  device.set("desired", log.prev.desired)
+  device.set("rev", device.getInt("rev") + 1)
+  lib.logConfig(e, device, before, true)
+  e.app.save(device)
+  return e.json(200, { rev: device.getInt("rev"), desired: log.prev.desired })
 }, $apis.requireAuth("users", "_superusers"))
 
 // 메뉴판 앱 다시 켜기
 routerAdd("POST", "/api/menuboard/devices/{id}/restart", (e) => {
   const lib = require(`${__hooks}/devices_lib.js`)
   const device = lib.ownDevice(e.app, e)
+  // 다시 켜기를 연달아 누르면 TV가 계속 꺼졌다 켜진다. 같은 TV는 1분에 한 번만(B-58)
+  const key = "menuboard_restart_" + device.id
+  const last = e.app.store().get(key) || 0
+  if (Date.now() - last < 60000) throw new TooManyRequestsError("방금 다시 켜기를 보냈습니다. TV가 다시 켜질 때까지 1분쯤 기다린 뒤 눌러 주세요.")
+  e.app.store().set(key, Date.now())
   device.set("restart_rev", device.getInt("restart_rev") + 1)
   e.app.save(device)
   return e.json(200, { restartRev: device.getInt("restart_rev") })

@@ -26,6 +26,7 @@ label{display:inline-flex;align-items:center;gap:.25rem}
 img{height:3rem;vertical-align:middle}
 .won{color:#555;min-width:5rem}
 .note{color:#555;font-size:.85em}
+[data-dirty]{background:#fff6c8}
 .warn{background:#fee;border-left:4px solid #c00;padding:.5rem;margin:.25rem 0}
 .tag{background:#eef;border-radius:.3rem;padding:0 .4rem;font-size:.85em}
 .tag.off{background:#fdd}
@@ -74,6 +75,7 @@ img{height:3rem;vertical-align:middle}
 </section>
 
 <div id="app" hidden>
+  <div id="dirtyNote" class="notice" hidden></div>
   <div id="notice" class="notice" hidden></div>
   <div id="tvDown" class="notice bad" hidden></div>
   <section><h2>번호 호출</h2><div id="calls"></div></section>
@@ -245,29 +247,43 @@ function photoPicker(url, clearText, maxSide) {
 // 도는 동안 화면의 버튼을 모두 잠가 두 번 눌리지 않게 하고, 누른 버튼 글자를 busyText(기본 "저장 중…")로 바꾼다.
 // work는 Promise를 돌려주는 함수, done은 성공 문구(또는 결과를 받아 문구를 돌려주는 함수). 성공하면 true로 끝난다.
 var busy = false
-// 고치고 아직 저장하지 않은 줄(점검표 M-23). 저장이 끝나면 화면을 다시 그리므로 다른 줄의 수정은 사라진다.
+// 고치고 아직 저장하지 않은 줄(점검표 M-23). 한 줄을 저장해 화면을 다시 그려도 저장 안 한 줄은 그대로 남긴다(keepDirty).
 function markDirty(e) {
   var t = e.target
-  if (!t || t.closest('#calls, #soldout')) return // 번호 호출·품절 목록은 누르면 바로 저장된다
+  if (!t || t.closest('#calls, #soldout') || t.hasAttribute('data-nodirty')) return // 번호 호출·품절은 누르면 바로 저장된다
   var row = t.closest('.row') || t.closest('section')
   if (row) row.setAttribute('data-dirty', '1')
+  showDirtyCount()
 }
-function otherDirty(btn) {
-  var mine = btn && (btn.closest('.row') || null)
-  var section = btn && btn.closest('section')
-  return Array.prototype.filter.call(document.querySelectorAll('#app [data-dirty]'), function (r) {
-    if (mine && (r === mine || r.contains(mine))) return false
-    if (!mine && section && section.contains(r)) return false // "화면 구성 저장"처럼 구역 전체를 저장하는 버튼
-    return true
-  }).length
+// 저장을 누른 버튼이 저장하는 범위: 그 줄, 줄이 없으면 그 구역 전체("화면 구성 저장")
+function saveScope(btn) { return btn ? (btn.closest('.row') && !btn.closest('#screens') ? btn.closest('.row') : btn.closest('section')) : null }
+function clearDirty(scope) {
+  if (!scope) return
+  scope.removeAttribute('data-dirty')
+  Array.prototype.forEach.call(scope.querySelectorAll('[data-dirty]'), function (r) { r.removeAttribute('data-dirty') })
+}
+function dirtyCount() { return document.querySelectorAll('#app [data-dirty]').length }
+// 화면 맨 위 "저장 안 한 줄 N개"(M-58)
+function showDirtyCount() {
+  var n = dirtyCount(), note = $('dirtyNote')
+  if (!note) return
+  note.hidden = !n
+  note.textContent = '저장 안 한 줄 ' + n + '개가 있습니다. 노란 줄마다 [저장]을 눌러 주세요.'
+}
+// 다시 그려도 저장 안 한 줄(data-key가 같은 줄)은 고친 그대로 남긴다(M-23). 화면 구성은 한 묶음이라 고치는 중이면 다시 그리지 않는다
+function keepDirty(drawAll) {
+  var kept = {}
+  Array.prototype.forEach.call(document.querySelectorAll('#app [data-dirty][data-key]'), function (r) { kept[r.getAttribute('data-key')] = r })
+  drawAll()
+  Object.keys(kept).forEach(function (k) {
+    var fresh = Array.prototype.filter.call(document.querySelectorAll('#app [data-key]'), function (r) { return r.getAttribute('data-key') === k })[0]
+    if (fresh && fresh !== kept[k]) fresh.parentNode.replaceChild(kept[k], fresh)
+  })
+  showDirtyCount()
 }
 function run(btn, work, done, busyText) {
   if (busy) return Promise.resolve(false)
-  var others = otherDirty(btn)
-  if (others && !confirm('저장하지 않은 다른 수정이 ' + others + '곳 있습니다. 지금 저장하면 그 수정은 사라집니다. 계속할까요?\n(취소를 누르고 그 줄의 [저장]을 먼저 누르세요.)')) {
-    say('저장하지 않았습니다.')
-    return Promise.resolve(false)
-  }
+  var scope = btn && btn.tagName === 'BUTTON' ? saveScope(btn) : null // 품절 체크 같은 바로 저장은 줄의 다른 수정을 건드리지 않는다
   busy = true
   var locked = Array.prototype.filter.call(
     document.querySelectorAll('#app button, #app input[type=checkbox], #app input[type=file], #app select'),
@@ -282,10 +298,14 @@ function run(btn, work, done, busyText) {
     if (oldText !== null) btn.textContent = oldText
   }
   return Promise.resolve().then(work).then(function (result) {
-    say(typeof done === 'function' ? done(result) : done)
+    clearDirty(scope)
+    var text = typeof done === 'function' ? done(result) : done
+    var others = dirtyCount()
+    say(text + (others ? ' (저장 안 한 다른 ' + others + '줄은 아직 저장되지 않았습니다. 고친 그대로 남겨 두었으니 그 줄의 [저장]을 눌러 주세요.)' : ''))
     return load()
   }).then(function () { unlock(); return true }, function (err) {
     unlock()
+    err.scope = scope
     failed(err)
     return false
   })
@@ -316,8 +336,11 @@ function failed(err, what) {
   if (err.conflict) {
     say(err.message)
     $('msg').appendChild(document.createTextNode(' '))
+    var scope = err.scope
     $('msg').appendChild(button(err.reloadLabel || '지금 구성 다시 불러오기', function () {
-      if (document.querySelector("#app [data-dirty]") && !confirm('다시 불러오면 이 화면에서 고치던 내용은 사라집니다. 다시 불러올까요?')) return
+      // 막힌 그 줄(화면 구성이면 화면 구성 전체)만 서버 내용으로 바꾸고, 저장 안 한 다른 줄은 그대로 둔다(M-12)
+      if (!confirm('다시 불러오면 이 ' + (err.reloadLabel ? '메뉴 줄' : '화면 구성') + '에서 고치던 내용은 사라집니다(다른 줄은 그대로). 다시 불러올까요?')) return
+      clearDirty(scope)
       load().then(function () { say('서버의 지금 내용을 다시 불러왔습니다.') }, function (e) { failed(e, '읽기') })
     }))
     return
@@ -451,7 +474,10 @@ function load() {
 }
 
 function draw() {
-  drawCalls(); drawSoldOut(); drawStore(); drawSections(); drawItems(); drawScreens(); drawPos()
+  var screensDirty = !!document.querySelector('#screens [data-dirty]')
+  keepDirty(function () {
+    drawCalls(); drawSoldOut(); drawStore(); drawSections(); drawItems(); if (!screensDirty) drawScreens(); drawPos()
+  })
 }
 
 // ── 어느 TV 화면에 나오는지 ──
@@ -617,7 +643,9 @@ function drawStore() {
       })
     }, '가게를 저장했습니다.')
   })
-  fill($('store'), [el('div', { className: 'row' }, ['이름', name, '브랜드 색', color, '배경', bg.node, save])])
+  var line = el('div', { className: 'row' }, ['이름', name, '브랜드 색', color, '배경', bg.node, save])
+  line.setAttribute('data-key', 'store')
+  fill($('store'), [line])
 }
 
 function drawSections() {
@@ -635,9 +663,11 @@ function drawSections() {
       if (count) return say('메뉴 ' + count + '개가 있습니다. 메뉴를 다른 구역으로 옮기거나 지운 뒤 구역을 지워 주세요.')
       if (confirm('"' + s.name + '" 구역을 지울까요?')) run(del, function () { return api.deleteSection(me.storeId, s.id) }, '구역을 지웠습니다.', '지우는 중…')
     })
-    return el('div', { className: 'row' }, [name, '순서', order,
+    var line = el('div', { className: 'row' }, [name, '순서', order,
       s.id && el('span', { className: 'tag' + (on.length ? '' : ' off'), textContent: on.length ? 'TV 화면 ' + nos(on) + '번' : 'TV에 안 나옴' }),
       save, del])
+    line.setAttribute('data-key', 'section:' + (s.id || 'new'))
+    return line
   }
   fill($('sections'), board.sections.map(row).concat(row({ order: board.sections.length + 1 })))
 }
@@ -704,11 +734,14 @@ function drawItems() {
       if (confirm('"' + m.name + '" 메뉴를 지울까요?')) run(del, function () { return api.deleteItem(me.storeId, m.id) }, '메뉴를 지웠습니다.', '지우는 중…')
     })
     var over = m.id ? placement({ id: m.id, sectionId: m.sectionId, order: m.order, hasPhoto: !!m.photoUrl }).over : []
-    return el('div', { className: 'row' + (m.soldOut ? ' sold' : '') }, [
+    sold.setAttribute('data-nodirty', '1')
+    var line = el('div', { className: 'row' + (m.soldOut ? ' sold' : '') }, [
       name, section, label1, amount1.box, amount1.shown, label2, amount2.box, amount2.shown, badge, '순서', order, posCode,
       photo.node, m.id && el('label', {}, [sold, '품절']), save, del,
       over.length ? el('span', { className: 'over', textContent: overText(over) }) : null,
     ])
+    line.setAttribute('data-key', 'item:' + (m.id || 'new'))
+    return line
   }
   var rows = board.items.map(row)
   if (board.sections.length) rows.push(row({ sectionId: board.sections[0].id, order: board.items.length + 1 }))
@@ -718,6 +751,7 @@ function drawItems() {
 
 function drawScreens() {
   var rows = [] // 각 줄이 지금 입력한 화면 하나를 돌려주는 함수
+  var drawnScreens = board.screens // 이 화면 구성을 그린 때의 서버 구성(M-51 비교 기준. 고치는 동안 다시 그리지 않으므로)
   function row(s) {
     var no = input(s.no, { type: 'number', className: 'no', placeholder: '번호' })
     var type = select([['grid', '사진 격자'], ['list', '목록 + 큰 사진'], ['promo', '홍보'], ['calls', '번호 전용']], s.type)
@@ -786,7 +820,7 @@ function drawScreens() {
     var text = screenWarnings(screens, seen)
     if (hidden) text.unshift('번호가 TV에 나오지 않습니다: ' + hidden)
     if (text.length && !confirm(text.join('\n') + '\n\n이대로 저장할까요? (저장한 뒤 [방금 바꾼 화면 구성 되돌리기]로 되돌릴 수 있습니다)')) return say('화면 구성을 저장하지 않았습니다.')
-    var before = board.screens
+    var before = drawnScreens
     run(save, function () {
       // 되돌리기용으로 지금 구성을 보관한다. 홍보 이미지는 저장하면 서버에서 지워지므로 미리 받아 둔다.
       // 이 화면을 연 뒤 다른 폰·POS기에서 화면 구성을 바꿨으면 덮어쓰지 않는다(M-51)
