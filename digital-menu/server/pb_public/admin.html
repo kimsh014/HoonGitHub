@@ -291,9 +291,37 @@ function run(btn, work, done, busyText) {
   })
 }
 
+// 저장 직전에 서버의 지금 내용을 다시 읽어, 이 화면을 연 뒤 다른 기기가 바꿨는지 본다(M-51·M-12).
+// changed(board)가 문구를 돌려주면 저장하지 않는다. 읽기가 네트워크로 실패하면 아직 아무것도 저장하지 않은 것이다(M-55).
+function checkUnchanged(changed) {
+  return api.getBoard(me.storeId).then(function (now) {
+    var text = changed(now)
+    if (text) { var e = new Error(text); e.conflict = true; throw e }
+  }, function (err) {
+    if (err.network) err.preCheck = true
+    throw err
+  })
+}
+
 // 저장·읽기 실패 알림. 연결이 끊긴 경우(M-24)는 서버가 받았는지 알 수 없으므로, 연결이 돌아오면 목록을 다시 읽어 보여 준다.
 var recheck = false
 function failed(err, what) {
+  // 저장 전 다시 읽기에서 끊김: 서버에 아무것도 보내지 않았으니 다시 그리지 않고 고친 내용을 그대로 둔다(M-55)
+  if (err.preCheck) {
+    showDown(true)
+    say('서버와 연결이 끊겨 아직 저장하지 않았습니다. 고친 내용은 그대로 있습니다. 연결이 돌아오면 다시 [저장]을 눌러 주세요.')
+    return
+  }
+  // 다른 기기가 먼저 바꿔 저장을 멈춤: 바로 다시 불러올 수 있게 버튼을 붙인다(M-56)
+  if (err.conflict) {
+    say(err.message)
+    $('msg').appendChild(document.createTextNode(' '))
+    $('msg').appendChild(button('지금 구성 다시 불러오기', function () {
+      if (document.querySelector("#app [data-dirty]") && !confirm('다시 불러오면 이 화면에서 고치던 내용은 사라집니다. 다시 불러올까요?')) return
+      load().then(function () { say('서버의 지금 내용을 다시 불러왔습니다.') }, function (e) { failed(e, '읽기') })
+    }))
+    return
+  }
   if (err.network) {
     recheck = true
     showDown(true)
@@ -652,7 +680,15 @@ function drawItems() {
         : [{ label: label1.value || null, amount: a1 }, { label: label2.value || null, amount: a2 }]
       var sectionId = section.value, hasPhoto = photo.hasPhoto(), longName = name.value.trim().length > 20, orderNo = num(order)
       run(save, function () {
-        return photo.get().then(function (ph) {
+        // 이 화면을 연 뒤 다른 기기에서 이 메뉴를 고치거나 지웠으면 덮어쓰지 않는다(M-12)
+        var check = !m.id ? Promise.resolve() : checkUnchanged(function (now) {
+          var cur = now.items.filter(function (x) { return x.id === m.id })[0]
+          if (!cur) return '다른 기기에서 "' + m.name + '" 메뉴를 지웠습니다. 저장하지 않았습니다. 목록을 다시 불러와 주세요.'
+          return itemSig(cur) === itemSig(m) ? null
+            : '이 화면을 연 뒤 다른 기기에서 "' + m.name + '" 메뉴를 고쳤습니다(지금 서버: ' + cur.name + ', ' + cur.prices.map(function (x) { return won(x.amount) }).join('/') + '). ' +
+              '덮어쓰지 않으려고 저장하지 않았습니다. 다시 불러온 뒤 다시 고쳐 주세요.'
+        })
+        return check.then(function () { return photo.get() }).then(function (ph) {
           return api.saveItem(me.storeId, {
             id: m.id, sectionId: sectionId, name: name.value, prices: prices, order: num(order),
             badge: badge.value || null, posCode: posCode.value.trim() || null,
@@ -754,12 +790,10 @@ function drawScreens() {
     run(save, function () {
       // 되돌리기용으로 지금 구성을 보관한다. 홍보 이미지는 저장하면 서버에서 지워지므로 미리 받아 둔다.
       // 이 화면을 연 뒤 다른 폰·POS기에서 화면 구성을 바꿨으면 덮어쓰지 않는다(M-51)
-      return api.getBoard(me.storeId).then(function (now) {
-        if (screensSig(now.screens) !== screensSig(before)) {
-          var e = new Error('이 화면을 연 뒤 다른 기기에서 화면 구성을 바꿨습니다(지금 서버: ' + (now.screens.length ? nos(now.screens) + '번 화면' : '화면 없음') + '). ' +
-            '덮어쓰지 않으려고 저장하지 않았습니다. 새로 고침해서 바뀐 구성을 본 뒤 다시 고쳐 주세요.')
-          throw e
-        }
+      return checkUnchanged(function (now) {
+        if (screensSig(now.screens) === screensSig(before)) return null
+        return '이 화면을 연 뒤 다른 기기에서 화면 구성을 바꿨습니다(지금 서버: ' + (now.screens.length ? nos(now.screens) + '번 화면' : '화면 없음') + '). ' +
+          '덮어쓰지 않으려고 저장하지 않았습니다. 바뀐 구성을 다시 불러온 뒤 다시 고쳐 주세요.'
       }).then(function () { return keepForUndo(before) }).then(function () { return Promise.all(screens.map(function (s) { return s.image.get() })) }).then(function (images) {
         return api.saveScreens(me.storeId, screens.map(function (s, i) {
           var out = { no: s.no, type: s.type, callBand: s.callBand, sectionIds: s.sectionIds, lines: s.lines }
@@ -783,10 +817,10 @@ function drawScreens() {
     var back = undo
     run(undoBtn, function () {
       // 그사이 다른 기기에서 바꿨으면 되돌리지 않는다(M-51)
-      return api.getBoard(me.storeId).then(function (now) {
-        if (screensSig(now.screens) !== screensSig(board.screens)) throw new Error('다른 기기에서 화면 구성을 또 바꿔서 되돌리지 않았습니다. 새로 고침해서 지금 구성을 본 뒤 고쳐 주세요.')
-        return api.saveScreens(me.storeId, back)
-      })
+      return checkUnchanged(function (now) {
+        return screensSig(now.screens) === screensSig(board.screens) ? null
+          : '다른 기기에서 화면 구성을 또 바꿔서 되돌리지 않았습니다. 지금 구성을 다시 불러온 뒤 고쳐 주세요.'
+      }).then(function () { return api.saveScreens(me.storeId, back) })
     }, '화면 구성을 되돌렸습니다.', '되돌리는 중…')
       .then(function (ok) { if (ok) { undo = null; drawScreens() } })
   })
@@ -833,6 +867,11 @@ function callsOffTv(screens) {
   }
   return { kind: 'none', text: '번호를 보여 주는 화면(' + nos(calls) + '번)을 띄운 TV가 없습니다. TV에 나오는 ' + Object.keys(tvNos).join('·') +
     '번 화면에는 번호가 나오지 않아 번호를 불러도 손님이 못 봅니다. 그 화면에 번호 띠를 켜거나 TV 관리 화면에서 화면 번호를 바꿔 주세요.' }
+}
+
+// 메뉴 한 줄 비교용 문자열(M-12). 품절은 따로 저장하므로 빼고 본다
+function itemSig(m) {
+  return JSON.stringify([m.sectionId, m.name, (m.prices || []).map(function (p) { return [p.label || null, p.amount] }), m.order, m.badge || null, m.posCode || null, m.photoUrl || null])
 }
 
 // 화면 구성 비교용 문자열(M-51). 순서·빈 값 차이는 무시한다
