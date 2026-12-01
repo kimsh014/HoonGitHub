@@ -2,6 +2,7 @@
 
 const MAX_DEVICES = 50 // 매장 하나에 붙일 수 있는 TV 수(아무나 등록해 목록을 채우지 못하게)
 const MAX_SHOT = 3 * 1024 * 1024
+const ONLINE_SECONDS = 45 // 이만큼 보고가 없으면 끊긴 TV(devices.html과 같다)
 const MAX_ADB_MINUTES = 60 // A/S 연결은 짧게. 더 필요하면 다시 연다(점검표 R-1)
 
 function now() {
@@ -158,6 +159,15 @@ function logConfig(e, device, before, undo) {
   for (const k in DESIRED_DEFAULTS) if (rep[k] !== undefined && rep[k] !== null) seen[k] = rep[k]
   const log = Object.assign(who(e), { undo: !!undo, prev: { name: before.name, desired: before.desired, reported: seen } })
   if (old.restart) log.restart = old.restart
+  if (old.confirmed) log.confirmed = old.confirmed
+  device.set("config_log", log)
+}
+
+// [설정 확정](B-59): 되돌릴 직전 설정을 지우고, 누가 언제 확정했는지 남긴다. 마지막 변경·다시 켜기 기록은 둔다.
+function logConfirm(e, device) {
+  const log = JSON.parse(device.getString("config_log") || "null") || {}
+  delete log.prev
+  log.confirmed = who(e)
   device.set("config_log", log)
 }
 
@@ -170,5 +180,5 @@ function logRestart(e, device) {
 
 module.exports = {
   MAX_DEVICES, MAX_SHOT, MAX_ADB_MINUTES, now, deviceByToken, ownDevice, storeForRegister, str, cleanReported, cleanDesired, orders,
-  logConfig, logRestart, restoreDesired, DESIRED_DEFAULTS,
+  logConfig, logRestart, logConfirm, restoreDesired, DESIRED_DEFAULTS, ONLINE_SECONDS,
 }

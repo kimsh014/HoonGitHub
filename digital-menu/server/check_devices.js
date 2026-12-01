@@ -123,6 +123,12 @@ async function main() {
   await fails('재시작 연달아(1분에 한 번)', 429, 'POST', `/api/menuboard/devices/${reg.id}/restart`, null, owner)
   rec = await ok('TV 목록', 'GET', `/api/collections/devices/records/${reg.id}`, null, owner)
   assert.ok(rec.config_log.restart && rec.config_log.restart.at > 0 && rec.config_log.prev, JSON.stringify(rec.config_log))
+  // A/S 설정 확정(B-59): 되돌릴 직전 설정을 지운다
+  await fails('오래된 화면에서 설정 확정', 409, 'POST', `/api/menuboard/devices/${reg.id}/config/confirm`, { at: 1 }, owner)
+  await ok('설정 확정', 'POST', `/api/menuboard/devices/${reg.id}/config/confirm`, null, owner)
+  rec = await ok('TV 목록', 'GET', `/api/collections/devices/records/${reg.id}`, null, owner)
+  assert.ok(!rec.config_log.prev && rec.config_log.confirmed.at > 0 && rec.config_log.restart, JSON.stringify(rec.config_log))
+  await fails('확정 뒤 되돌리기', 400, 'POST', `/api/menuboard/devices/${reg.id}/config/undo`, null, owner)
   const shotReq = await ok('캡처 요청', 'POST', `/api/menuboard/devices/${reg.id}/shot`, null, owner)
   // A/S 연결은 A/S 관리자(superuser)만 열고(최대 60분), 사장님 계정은 잠그기만 한다(점검표 R-1)
   const asAdmin = auth((await ok('A/S 관리자 로그인', 'POST', '/api/collections/_superusers/auth-with-password', { identity: 'admin@menu.test', password: 'password-1234' })).token)
@@ -136,6 +142,11 @@ async function main() {
   await ok('A/S 닫기', 'POST', `/api/menuboard/devices/${reg.id}/adb`, { minutes: 0 }, owner)
   o = await ok('보고', 'POST', '/api/menuboard/devices/report', {}, tv)
   assert.strictEqual(o.adbSeconds, 0)
+  // 끊긴 TV에는 다시 켜기를 보내지 않는다(B-60): 쌓였다가 다음 날 켜지자마자 꺼졌다 켜지지 않게
+  await ok('끊긴 TV 만들기', 'PATCH', `/api/collections/devices/records/${reg.id}`, { last_seen: Math.floor(Date.now() / 1000) - 300 }, asAdmin)
+  await fails('끊긴 TV 다시 켜기', 409, 'POST', `/api/menuboard/devices/${reg.id}/restart`, null, owner)
+  o = await ok('보고', 'POST', '/api/menuboard/devices/report', {}, tv)
+  assert.strictEqual(o.restartRev, 1)
 
   // ── 캡처 사진 ──
   await fails('JPEG가 아닌 사진', 400, 'POST', '/api/menuboard/devices/shot', new Uint8Array([1, 2, 3, 4, 5]), tv)
