@@ -164,6 +164,21 @@ function clipped() {
     return r
   }, BOARD)
   if (flash.join() !== 'false,false,true') { fails++; console.log('깜빡임 실패', flash) } else console.log('통과 새 번호 깜빡임')
+  // 깜빡임이 끝나면 .flash를 뗀다(B-56: 저장본에 찍히지 않게)
+  await page.waitForTimeout(2700)
+  if (await page.evaluate(() => !!document.querySelector('.flash'))) { fails++; console.log('깜빡임 뒤 .flash 남음(B-56)') } else console.log('통과 깜빡임 뒤 .flash 떼기')
+  // 서버 데이터로 그린 페이지에서 "번호 없음 → 첫 번호"는 부른 시각(시계)과 상관없이 깜빡이고(B-57),
+  // 끊겨서 번호를 지웠다가 다시 붙으면 오래전 번호는 깜빡이지 않는다(B-55)
+  const after = await page.evaluate((b) => {
+    const old = Date.now() - 10 * 60 * 1000
+    const r = []
+    renderBoard({ ...b, calls: [] }, 1)
+    renderBoard({ ...b, calls: [1200], lastCallAt: old }, 1); r.push(!!document.querySelector('#band .now.flash'))
+    renderBoard({ ...b, calls: [], staleCalls: true }, 1)
+    renderBoard({ ...b, calls: [1200], lastCallAt: old }, 1); r.push(!!document.querySelector('#band .now.flash'))
+    return r
+  }, BOARD)
+  if (after.join() !== 'true,false') { fails++; console.log('번호 없음→첫 번호 깜빡임 실패(B-57, B-55)', after) } else console.log('통과 번호 없음→첫 번호 깜빡임, 다시 붙을 때 옛 번호 안 깜빡임')
   // 첫 화면이라도(앱 재시작·방향 바꿔 다시 불러옴) 30초 안에 부른 번호면 깜빡인다(B-55)
   const recentPage = await browser.newPage({ viewport: { width: 1920, height: 1080 } })
   await open(recentPage, { ...BOARD, lastCallAt: Date.now() - 5000 }, 1, 100)

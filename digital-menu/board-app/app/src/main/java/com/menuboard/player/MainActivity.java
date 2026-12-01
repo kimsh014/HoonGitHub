@@ -91,8 +91,13 @@ public class MainActivity extends Activity {
         // 임시 파일에 쓴 뒤 바꿔 넣어, 저장 도중 꺼져도 이전 화면이 깨지지 않게 한다
         lastArchive = System.currentTimeMillis();
         prefs.edit().putLong("lastArchive", lastArchive).commit(); // 앱이 다시 떠도 10분 제한을 지킨다(B-38)
-        web.saveWebArchive(tmp.getPath(), false, path -> {
-            if (path != null && tmp.renameTo(archive)) Log.i(TAG, "마지막 화면 저장: " + archive);
+        // 깜빡이는 번호(.flash)를 떼고 찍는다. 저장 직전에 부른 번호가 정전 뒤 저장 화면에서 새 번호처럼 깜빡이지 않게(B-56)
+        web.evaluateJavascript("(function(){var a=document.querySelectorAll('.flash');for(var i=0;i<a.length;i++)"
+                + "a[i].className=a[i].className.replace(/\\bflash\\b/,'')})()", ignored -> {
+            if (web == null) return;
+            web.saveWebArchive(tmp.getPath(), false, path -> {
+                if (path != null && tmp.renameTo(archive)) Log.i(TAG, "마지막 화면 저장: " + archive);
+            });
         });
     };
 

@@ -79,6 +79,7 @@
       if (Date.now() - failingSince >= STALE_CALLS_MS && lastBoard && lastBoard.calls && lastBoard.calls.length) {
         var noCalls = JSON.parse(JSON.stringify(lastBoard))
         noCalls.calls = []
+        noCalls.staleCalls = true // 끊겨서 지운 것. 다시 붙을 때 옛 번호를 새 번호처럼 깜빡이지 않게(index.html)
         renderBoard(noCalls, screenNo)
         lastBoard = noCalls
         shown = JSON.stringify(noCalls)
@@ -105,14 +106,19 @@
   })
 
   // 서버(POS기) 시계와 TV 시계 차이(B-55). 첫 화면 깜빡임을 "부른 지 30초"로 재는데, 부른 시각은 서버 시계라서
-  // 정전 복구 직후처럼 TV 시계가 틀린 때도 맞게 잰다. index.html이 window.serverClockGapMs를 더해 쓴다.
+  // 정전 복구 직후처럼 TV 시계가 틀린 때도 맞게 잰다. index.html이 window.serverNowMs()로 쓴다.
   var clockAt = 0
   function measureClock() {
     if (!api.health) return Promise.resolve()
     clockAt = Date.now()
-    var asked = clockAt
+    // TV 시계는 정전 복구 뒤 인터넷 시간을 받으며 뛸 수 있어 performance.now()(켜진 뒤 흐른 시간)에 묶어 둔다(B-57)
+    var perf = window.performance && performance.now ? function () { return performance.now() } : null
+    var asked = perf ? perf() : Date.now()
     return api.health().then(function (h) {
-      if (typeof h.now === 'number') window.serverClockGapMs = h.now - (asked + Date.now()) / 2
+      if (typeof h.now !== 'number') return
+      var mid = (asked + (perf ? perf() : Date.now())) / 2
+      var base = h.now - mid
+      window.serverNowMs = perf ? function () { return perf() + base } : function () { return Date.now() + base }
     }, function () {})
   }
   var realRefresh = refresh

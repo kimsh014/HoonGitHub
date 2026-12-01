@@ -271,6 +271,16 @@ var BAND_COUNT = 6 // 번호 띠: 최대 이만큼, 화면 너비에 들어가�
 var MIN_FIT = 0.6  // 넘칠 때 글자를 줄이는 한계
 var lastFirstCall  // 이전에 그린 가장 최근 번호(와 부른 시각). 다를 때만 깜빡인다
 var flashUntil = 0 // 지금 깜빡이는 번호가 끝나는 시각
+var lastStale = false // 직전 화면이 끊겨서 번호를 지운 화면인지
+var flashOff = null // 깜빡임이 끝나면 .flash를 떼는 예약
+// 깜빡임이 끝나면 .flash를 뗀다. 남아 있으면 마지막 화면 저장본(last.mht)에 찍혀 정전 뒤 옛 번호가 깜빡인다(B-56)
+function clearFlashLater() {
+  clearTimeout(flashOff)
+  flashOff = setTimeout(function () {
+    var on = document.querySelectorAll('.flash')
+    for (var i = 0; i < on.length; i++) on[i].className = on[i].className.replace(/\bflash\b/, '').replace(/\s+$/, '')
+  }, Math.max(0, flashUntil - Date.now()))
+}
 
 function el(tag, text, cls) {
   var node = document.createElement(tag)
@@ -533,10 +543,13 @@ function renderBoard(board, screenNo) {
   var first = board.calls && board.calls.length ? board.calls[0] + '@' + (board.lastCallAt || '') : null // 같은 번호를 다시 불러도 깜빡이게
   // 첫 화면(앱을 다시 띄웠거나 방향을 바꿔 다시 불러옴)은 비교할 것이 없으니 30초 안에 부른 번호면 깜빡인다(B-55).
   // TV 시계가 어긋나도 미래(음수)는 30초 안으로 보지 않는다
-  var serverNow = Date.now() + (window.serverClockGapMs || 0) // board.js가 잰 서버 시계 차이(B-55)
+  var serverNow = window.serverNowMs ? window.serverNowMs() : Date.now() // board.js가 잰 서버 시계(B-55, B-57)
   var recent = board.lastCallAt && serverNow - board.lastCallAt >= -5000 && serverNow - board.lastCallAt < 30000
-  // 전에 번호가 없던 화면(첫 화면, 오래 끊겨 번호를 지운 뒤 다시 붙음)은 30초 안에 부른 번호만 깜빡인다(B-55)
-  var fresh = first !== null && (lastFirstCall == null ? !!recent : first !== lastFirstCall)
+  // 첫 화면이나 오래 끊겨 번호를 지웠다가 다시 붙은 화면은 30초 안에 부른 번호만 깜빡인다(B-55).
+  // 이미 서버 데이터로 그린 페이지에서 "번호 없음 → 첫 번호"는 시계와 상관없이 깜빡인다(B-57)
+  var guess = lastFirstCall === undefined || lastStale
+  lastStale = !!board.staleCalls
+  var fresh = first !== null && (guess ? !!recent : first !== lastFirstCall)
   // 깜빡이는 2.4초 안에 다시 그려도(옛 화면의 테마 적용·방향 바뀜) 깜빡임을 잃지 않는다
   if (fresh) flashUntil = Date.now() + 2400
   else if (first !== null && first === lastFirstCall && Date.now() < flashUntil) fresh = true
@@ -556,6 +569,7 @@ function renderBoard(board, screenNo) {
   else if (screen.type === 'calls') drawCalls(main, board, fresh)
   else storeOnly(main, board)
   fit(main)
+  if (fresh) clearFlashLater()
 }
 </script>
 <script src="api.js"></script>
