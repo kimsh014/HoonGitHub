@@ -132,6 +132,10 @@ async function main() {
   const shotReq = await ok('캡처 요청', 'POST', `/api/menuboard/devices/${reg.id}/shot`, null, owner)
   // A/S 연결은 A/S 관리자(superuser)만 열고(최대 60분), 사장님 계정은 잠그기만 한다(점검표 R-1)
   const asAdmin = auth((await ok('A/S 관리자 로그인', 'POST', '/api/collections/_superusers/auth-with-password', { identity: 'admin@menu.test', password: 'password-1234' })).token)
+  // A/S 관리자 로그인은 1시간만(B-62)
+  const suTok = asAdmin.Authorization
+  const claims = JSON.parse(Buffer.from(String(suTok).replace(/^Bearer /, '').split('.')[1], 'base64url').toString())
+  assert.ok(claims.exp - Math.floor(Date.now() / 1000) <= 3600, 'A/S 관리자 로그인 유효 시간 ' + (claims.exp - Math.floor(Date.now() / 1000)))
   await fails('사장님 계정으로 A/S 열기', 403, 'POST', `/api/menuboard/devices/${reg.id}/adb`, { minutes: 30 }, owner)
   await fails('A/S 너무 길게', 400, 'POST', `/api/menuboard/devices/${reg.id}/adb`, { minutes: 61 }, asAdmin)
   await ok('A/S 열기', 'POST', `/api/menuboard/devices/${reg.id}/adb`, { minutes: 60 }, asAdmin)

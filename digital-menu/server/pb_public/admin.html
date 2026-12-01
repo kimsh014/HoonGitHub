@@ -256,15 +256,18 @@ function markDirty(e) {
   var t = e.target
   if (!t || t.closest('#calls, #soldout') || t.hasAttribute('data-nodirty')) return // 번호 호출·품절은 누르면 바로 저장된다
   var row = t.closest('.row') || t.closest('section')
-  if (row) row.setAttribute('data-dirty', '1')
+  if (row) {
+    row.setAttribute('data-dirty', '1')
+    if (!row.getAttribute('data-dirty-at')) row.setAttribute('data-dirty-at', String(Date.now())) // 처음 고친 시각(M-64)
+  }
   showDirtyCount()
 }
 // 저장을 누른 버튼이 저장하는 범위: 그 줄, 줄이 없으면 그 구역 전체("화면 구성 저장")
 function saveScope(btn) { return btn ? (btn.closest('.row') && !btn.closest('#screens') ? btn.closest('.row') : btn.closest('section')) : null }
 function clearDirty(scope) {
   if (!scope) return
-  scope.removeAttribute('data-dirty')
-  Array.prototype.forEach.call(scope.querySelectorAll('[data-dirty]'), function (r) { r.removeAttribute('data-dirty') })
+  scope.removeAttribute('data-dirty'); scope.removeAttribute('data-dirty-at')
+  Array.prototype.forEach.call(scope.querySelectorAll('[data-dirty]'), function (r) { r.removeAttribute('data-dirty'); r.removeAttribute('data-dirty-at') })
 }
 function dirtyCount() { return document.querySelectorAll('#app [data-dirty]').length }
 // 화면 맨 위 "저장 안 한 줄 N개"(M-58)
@@ -281,7 +284,20 @@ function showDirtyCount() {
 // ── 저장 안 한 줄 임시 보관(M-61) ──
 // 아이폰 사파리는 닫기 전 확인(beforeunload)이 보통 안 뜨고, 전화·사진 앱에 다녀오면 탭을 다시 불러온다.
 // 화면이 가려질 때 저장 안 한 줄의 입력값을 이 기기(sessionStorage)에 두었다가, 다시 열면 [되살리기]/[버리기]를 묻는다.
-var DRAFT_KEY = 'menuboard_draft', restoreOffered = false
+var DRAFT_KEY = 'menuboard_draft', DRAFT_MAX_MS = 24 * 3600 * 1000, restoreOffered = false
+// 되살리기 전에 보여 줄 한 줄 요약(M-64): 언제 고친 어느 메뉴인지, 가격이 어떻게 바뀌는지
+function draftLine(r) {
+  var v = r.values || [], base = null
+  try { base = r.base ? JSON.parse(r.base) : null } catch (e) {}
+  var age = aboutTime(Math.max(0, (Date.now() - r.at) / 1000)) + ' 전'
+  if (r.key === 'store') return '가게 이름 "' + v[0] + '" (' + age + ')'
+  if (r.key.indexOf('section:') === 0) return '구역 "' + v[0] + '"' + (base && base[0] && base[0] !== v[0] ? ' (원래 ' + base[0] + ')' : '') + ' (' + age + ')'
+  var text = (r.key === 'item:new' ? '새 메뉴 "' : '"') + (v[0] || (base && base[1]) || '') + '"'
+  var oldPrice = base && base[2] && base[2][0] ? base[2][0][1] : null, newPrice = parsePrice(v[3] || '')
+  if (newPrice != null) text += oldPrice != null && oldPrice !== newPrice ? ' ' + won(oldPrice) + ' → ' + won(newPrice) : ' ' + won(newPrice)
+  if (base && base[1] && base[1] !== v[0]) text += ' (원래 이름 ' + base[1] + ')'
+  return text + ' (' + age + ')'
+}
 function rowFields(row) {
   return Array.prototype.filter.call(row.querySelectorAll('input, select, textarea'), function (i) {
     return i.type !== 'file' && i.type !== 'checkbox' && !i.closest('[data-nodirty]')
@@ -294,14 +310,16 @@ function fieldsSig(row) {
 function keepDraft(rows) {
   try {
     if (!rows || !rows.length) { sessionStorage.removeItem(DRAFT_KEY); return }
-    sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ store: me && me.storeId, at: Date.now(), rows: rows }))
+    sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ store: me && me.storeId, rows: rows }))
   } catch (e) { /* 개인 정보 보호 모드 등: 보관 못 함 */ }
 }
 function saveDraft() {
   if (!me || !restoreOffered) return
   var rows = Array.prototype.map.call(document.querySelectorAll('#app [data-dirty][data-key]'), function (r) {
     // base: 고치기 시작한 때의 서버 값. 되살릴 때 그사이 다른 기기가 바꿨으면 덮어쓰지 않는다(M-62)
-    return { key: r.getAttribute('data-key'), sig: fieldsSig(r), base: r.getAttribute('data-base'), values: rowFields(r).map(function (i) { return i.value }) }
+    // at: 그 줄을 처음 고친 시각. 줄마다 두고, 다시 보관해도 바꾸지 않는다(M-64: 24시간 만료가 밀리지 않게)
+    return { key: r.getAttribute('data-key'), sig: fieldsSig(r), base: r.getAttribute('data-base'), at: Number(r.getAttribute('data-dirty-at')) || Date.now(),
+      values: rowFields(r).map(function (i) { return i.value }) }
   }).filter(function (r) { return r.key.indexOf('item:') === 0 || r.key.indexOf('section:') === 0 || r.key === 'store' })
   // 되살릴지 묻는 중이면 예전 보관본에 지금 고친 줄을 더한다(같은 줄은 지금 것)
   if (!$('restoreNote').hidden) {
@@ -323,11 +341,15 @@ function offerDraft() {
   restoreOffered = true
   var d = null
   try { d = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || 'null') } catch (e) {}
-  if (!d || !d.rows || !d.rows.length || d.store !== me.storeId || Date.now() - d.at > 24 * 3600 * 1000) { keepDraft(null); return }
+  if (d && d.rows) d.rows = d.rows.filter(function (r) { return r.at && Date.now() - r.at <= DRAFT_MAX_MS }) // 줄마다 24시간
+  if (!d || !d.rows || !d.rows.length || d.store !== me.storeId) { keepDraft(null); return }
+  keepDraft(d.rows)
   var box = $('restoreNote')
   function close() { box.hidden = true; fill(box, []) }
   fill(box, [
-    '저장하지 않고 나갔던 줄 ' + d.rows.length + '개가 이 기기에 남아 있습니다. ',
+    '저장하지 않고 나갔던 줄 ' + d.rows.length + '개가 이 기기에 남아 있습니다. 내가 고치던 것일 때만 되살려 주세요. ',
+    el('ul', {}, d.rows.slice(0, 5).map(function (r) { return el('li', { textContent: draftLine(r) }) }).concat(
+      d.rows.length > 5 ? [el('li', { textContent: '그 밖에 ' + (d.rows.length - 5) + '줄' })] : [])),
     button('되살리기', function () {
       var back = 0, changed = 0
       d.rows.forEach(function (saved) {
@@ -340,6 +362,7 @@ function offerDraft() {
           if (i.oninput) i.oninput()
         })
         row.setAttribute('data-dirty', '1')
+        row.setAttribute('data-dirty-at', String(saved.at || Date.now())) // 되살린 줄은 처음 고친 시각을 이어 간다
         back++
       })
       close(); showDirtyCount()

@@ -29,9 +29,15 @@ textarea{width:100%;box-sizing:border-box;font:16px/1.4 monospace;min-height:11r
   <h2>로그인 (메뉴 수정 화면과 같은 계정)</h2>
   <div class="row"><input id="email" type="email" placeholder="이메일"><input id="password" type="password" placeholder="비밀번호">
     <button id="login">로그인</button></div>
+  <h2>A/S 기사 로그인 (A/S 관리자 계정)</h2>
+  <p class="muted">사장님 계정 없이 TV를 맞추고 [지금 설정 확정]을 누를 때 씁니다. 로그인은 이 기기에 저장하지 않으며, 이 창을 닫거나 1시간이 지나면 끝납니다.
+    메뉴 수정은 이 계정으로 할 수 없습니다.</p>
+  <div class="row"><input id="suEmail" type="email" placeholder="A/S 관리자 이메일" autocomplete="off"><input id="suPassword" type="password" placeholder="A/S 관리자 비밀번호" autocomplete="off">
+    <button id="suLogin">A/S 관리자로 로그인</button></div>
 </section>
 
 <div id="app" hidden>
+  <div id="suBar" class="off" hidden></div>
   <section>
     <h2>TV 목록</h2>
     <p class="muted">TV가 15초마다 이 서버에 알려 옵니다. 바꾼 설정·재시작·화면 보기는 15초 안팎 뒤에 TV에 반영됩니다.</p>
@@ -68,7 +74,16 @@ function say(t) { $('msg').textContent = t }
 function el(tag, text, cls) { var e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e }
 
 // api.js와 같은 로그인 정보를 읽기만 한다(저장·삭제는 api.js가 한다).
-function token() { try { return JSON.parse(localStorage.getItem('menuboard_auth')).token } catch (e) { return '' } }
+// A/S 관리자로 로그인했으면(B-62) 그 로그인을 쓴다. 이 화면 메모리에만 두고 1시간이 지나면 버린다.
+var suSession = null, SU_MINUTES = 60
+function suActive() {
+  if (suSession && Date.now() > suSession.until) { suSession = null; say('A/S 관리자 로그인이 1시간이 지나 끝났습니다.'); start(null) }
+  return !!suSession
+}
+function token() {
+  if (suActive()) return suSession.token
+  try { return JSON.parse(localStorage.getItem('menuboard_auth')).token } catch (e) { return '' }
+}
 // asToken이 있으면 매장 계정 대신 A/S 관리자 로그인으로 부른다(A/S 연결 열기). 저장하지 않고 이 화면에만 둔다.
 function call(method, path, body, asToken) {
   return fetch(path, {
@@ -357,8 +372,11 @@ function waitShot(id, name, tries) {
 
 var timer = null
 function start(session) {
+  session = session || (suActive() ? { as: true } : null)
   $('auth').hidden = !!session
   $('app').hidden = !session
+  $('suBar').hidden = !suSession
+  if (suSession) $('suBar').textContent = 'A/S 관리자로 로그인 중(' + suSession.email + '). 이 서버의 모든 TV가 보입니다. 끝나면 TV마다 [지금 설정 확정]을 누르고 [로그아웃]해 주세요.'
   clearInterval(timer)
   if (!session) return
   load().catch(function (err) { say('읽기 실패: ' + err.message) })
@@ -368,6 +386,12 @@ function start(session) {
 // A/S 연결은 A/S 관리자 계정(설치 때 만든 관리자)으로만 연다. 사장님 계정으로는 열리지 않는다(점검표 R-1).
 var asDevice = null
 function askAs(d) {
+  // 이미 A/S 관리자로 로그인했으면 다시 묻지 않는다(B-62)
+  if (suActive()) {
+    return call('POST', devicePath(d.id, 'adb'), { minutes: 30 }).then(function () {
+      say(d.name + ': A/S 연결을 30분 열었습니다. (TV 주소 ' + d.ip + ':5555) 시간이 지나면 저절로 잠깁니다.'); load()
+    }).catch(function (err) { say('A/S 연결 열기 실패: ' + err.message) })
+  }
   asDevice = d
   $('asWhat').textContent = d.name + ' (TV 주소 ' + d.ip + ':5555)'
   $('asBox').hidden = false
@@ -399,7 +423,24 @@ $('login').onclick = function () {
   api.login($('email').value, $('password').value).then(start).then(function () { say('') })
     .catch(function (err) { say('로그인 실패: ' + err.message) })
 }
-$('logout').onclick = function () { api.logout().then(function () { start(null) }) }
+$('logout').onclick = function () {
+  if (suSession) { suSession = null; start(null); return } // A/S 관리자 로그인은 이 화면에서만 끝내면 된다(매장 로그인은 건드리지 않음)
+  api.logout().then(function () { start(null) })
+}
+$('suLogin').onclick = function () {
+  fetch('/api/collections/_superusers/auth-with-password', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ identity: $('suEmail').value, password: $('suPassword').value }),
+  }).then(function (res) {
+    return res.json().then(function (data) {
+      if (!res.ok) throw new Error(res.status === 429 ? '너무 여러 번 틀렸습니다. 1분 뒤에 다시 해 주세요.' : 'A/S 관리자 이메일·비밀번호를 확인해 주세요.')
+      suSession = { token: data.token, email: $('suEmail').value, until: Date.now() + SU_MINUTES * 60000 }
+      $('suPassword').value = ''
+      start({ as: true })
+      say('A/S 관리자로 로그인했습니다. 1시간 뒤 저절로 끝납니다.')
+    })
+  }).catch(function (err) { say('A/S 관리자 로그인 실패: ' + err.message) })
+}
 $('usbSave').onclick = function () {
   var a = el('a')
   a.href = URL.createObjectURL(new Blob([$('usb').value + '\r\n'], { type: 'text/plain;charset=utf-8' }))
