@@ -201,6 +201,8 @@ function Server-Up { $h = Http 'GET' '/api/health' -timeout 3 -NoAuth; return $h
 
 function Auth-With([string]$kind, [string]$email, [Security.SecureString]$pw) {
     $r = Http 'POST' "/api/collections/$kind/auth-with-password" @{ identity = $email; password = (Plain $pw) } -NoAuth
+    $script:AuthCode = $r.code
+    $script:AuthError = if ($r.json -and $r.json.message) { [string]$r.json.message } else { '' }
     if (-not $r.ok -or -not $r.json.token) { return $false }
     $script:Token = [string]$r.json.token
     $script:AuthKind = $kind
@@ -221,6 +223,11 @@ function Ensure-Login([switch]$Superuser) {
         if (Auth-With $kind $env:HWTEST_EMAIL (Ask-Secret '')) { return $true }
     }
     if (-not $script:Interactive) { return $false }
+    # A/S 관리자 로그인은 POS기 자신(127.0.0.1)에서만 받는다(점검표 B-64). 다른 PC에서는 비밀번호를 보내지 않는다.
+    if ($Superuser -and -not (Server-IsLocal)) {
+        Say '   A/S 관리자 로그인은 POS기에서만 됩니다. 이 단계는 POS기에서 run-hw-test.bat 으로 돌리세요(-Server 없이).' 'Yellow'
+        return $false
+    }
     for ($i = 0; $i -lt 3; $i++) {
         if ($Superuser) {
             Say '   A/S 관리자 계정이 필요합니다(설치 때 A/S 기록지에 적은 as@poswing.local 과 비밀번호).' 'Yellow'
@@ -233,6 +240,10 @@ function Ensure-Login([switch]$Superuser) {
         }
         $pw = Ask-Secret '   비밀번호(화면에 안 보임)'
         if (Auth-With $kind $email $pw) { Say "   로그인했습니다($kind)." 'Green'; return $true }
+        if ($script:AuthCode -eq 403) {
+            Say "   서버가 거절했습니다: $($script:AuthError)" 'Red'
+            if ($kind -eq '_superusers') { Say '   A/S 관리자는 POS기에서 http://127.0.0.1:8090 으로만 로그인됩니다(로그인 1시간, 연장 안 됨).' 'Yellow'; return $false }
+        }
         Say '   로그인 실패. 이메일·비밀번호를 확인하세요.' 'Red'
     }
     return $false
@@ -883,6 +894,7 @@ $script:Checks['tv.openAdb'] = {
     if ($r.code -eq 403 -or $r.code -eq 400) {
         Say "   매장 계정으로는 열 수 없습니다: $($r.json.message)" 'Yellow'
         if (Ensure-Login -Superuser) { $r = Api 'POST' "/api/menuboard/devices/$($tv.id)/adb" @{ minutes = $min } }
+        elseif (-not (Server-IsLocal)) { return (Res 'skip' 'A/S 관리자 로그인은 POS기에서만 됨: 이 단계는 POS기에서 돌리거나, TV 관리 화면(POS기 127.0.0.1)에서 A/S 연결을 연 뒤 다시 하세요') }
     }
     if (-not $r.ok) { return (Res 'fail' "A/S 연결 열기 실패 HTTP $($r.code): $($r.body)") }
     $script:AdbOpened += $tv.id
