@@ -96,7 +96,7 @@ B. 수정 화면 일곱 개 (매장 POS의 큰 화면과 폰 화면 모두에서
 - listDevices(storeId) : 이 매장에 붙은 TV 목록 [{ id, name, screen, rotation, lastSeen }]. screen은 그 TV가 띄운 화면 번호(모르면 null). rotation은 그 TV의 방향(0·90·180·270, 90·270이 세로, 보낸 설정이 아직 반영 전이면 보낸 값). 미리보기를 그 TV 방향으로 여는 데 쓴다(B-52).
   lastSeen은 TV가 마지막으로 보고한 시각(유닉스 초, 0이면 아직 없음). TV는 15초마다 보고하므로 90초 넘게 소식이 없으면 끊긴 것이다.
   로그인한 매장 계정만 읽을 수 있다. 수정 화면이 "이 화면을 띄운 TV"와 "TV 2가 12:31부터 끊김"을 알려 주는 데 쓴다(못 읽으면 일반 문구로).
-- health() : 서버 상태 { ok: true, behindSeconds }. 로그인 없이 된다. 수정 화면이 15초마다 불러, 실패(err.network)하면
+- health() : 서버 상태 { ok: true, behindSeconds, now }. now는 서버(POS기) 시각(밀리초)으로, 화면이 서버와 이 기기 시계 차이를 재는 데 쓴다(M-53, 메뉴판 화면 board.js도 첫 화면 깜빡임에 씀, B-55). 로그인 없이 된다. 수정 화면이 15초마다 불러, 실패(err.network)하면
   맨 위에 크게 "서버가 꺼져 있습니다", behindSeconds가 0이 아니면 "POS기 시계가 N시간 과거로 가 있습니다"를 띄운다.
 - confirmClock() : 시계 경고 지우기("시계가 맞습니다" 단추). 로그인 필요.
 - serverInfo() : { storeName, stores, devices(등록된 TV 수), settledDevices(등록 1시간 넘은 TV 수), items(메뉴 수) }. 로그인 없이 된다. 로그인 화면 맨 위에 "이 서버: ○○"(설치 전이면 storeName이 null).

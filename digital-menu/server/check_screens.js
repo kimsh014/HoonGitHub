@@ -164,6 +164,11 @@ function clipped() {
     return r
   }, BOARD)
   if (flash.join() !== 'false,false,true') { fails++; console.log('깜빡임 실패', flash) } else console.log('통과 새 번호 깜빡임')
+  // 첫 화면이라도(앱 재시작·방향 바꿔 다시 불러옴) 30초 안에 부른 번호면 깜빡인다(B-55)
+  const recentPage = await browser.newPage({ viewport: { width: 1920, height: 1080 } })
+  await open(recentPage, { ...BOARD, lastCallAt: Date.now() - 5000 }, 1, 100)
+  if (!(await recentPage.evaluate(() => !!document.querySelector('#band .now.flash')))) { fails++; console.log('첫 화면 깜빡임 실패(B-55)') } else console.log('통과 첫 화면 최근 번호 깜빡임')
+  await recentPage.close()
   // 번호가 넘치면 "외 N개"(B-39): 번호 전용 화면은 9개(지금 1 + 앞 번호 8)까지, 번호 띠는 들어가는 만큼
   const many = { ...BOARD, calls: Array.from({ length: 30 }, (_, i) => 2000 - i) }
   await open(page, many, 4, 100)

@@ -90,7 +90,7 @@ var waitingShot = {} // TV id → 요청 전 shot_at
 var editing = false  // 입력 중에는 목록을 다시 그리지 않는다
 
 function ago(sec) {
-  var s = Math.floor(Date.now() / 1000) - sec
+  var s = Math.floor(serverNow() - sec)
   if (s < 60) return s + '초 전'
   if (s < 3600) return Math.floor(s / 60) + '분 전'
   return Math.floor(s / 3600) + '시간 전'
@@ -98,15 +98,22 @@ function ago(sec) {
 
 var screens = null // 이 매장 화면 구성 [{ no, type, callBand }]. 못 읽으면 null(경고를 건너뛴다)
 var allDevices = []
+var clockGap = 0 // 서버 시계 - 이 기기 시계(초)
+var clockMeasured = false
+var TV_DOWN_SECONDS = 90, TV_FORGET_SECONDS = 24 * 3600 // 메뉴판 수정 화면과 같은 기준
+function serverNow() { return Date.now() / 1000 + clockGap }
 function load() {
   if (editing) return Promise.resolve()
-  return call('GET', '/api/collections/devices/records?sort=name&perPage=100').then(function (res) {
+  // 서버(POS기) 시계와 이 기기 시계 차이(M-53). last_seen은 서버 시계라 폰 시계가 어긋나도 끊김을 맞게 센다
+  // 처음 열 때는 시계 차이를 먼저 재고 그린다(폰 시계가 어긋나도 켜진 TV가 잠깐 끊김으로 보이지 않게)
+  var clock = api.health().then(function (h) { if (typeof h.now === 'number') clockGap = (h.now - Date.now()) / 1000 }, function () {})
+  return (clockMeasured ? Promise.resolve() : clock.then(function () { clockMeasured = true })).then(function () { return call('GET', '/api/collections/devices/records?sort=name&perPage=100').then(function (res) {
     // TV가 붙은 매장의 화면 구성. 매장이 여럿 섞여 있으면 경고를 건너뛴다
     var store = res.items.length && res.items.every(function (x) { return x.store === res.items[0].store }) ? res.items[0].store : null
     if (!store) screens = null
     var board = store ? api.getBoard(store).then(function (b) { screens = b.screens }, function () { screens = null }) : null
     return Promise.resolve(board).then(function () { allDevices = res.items; draw(res.items) })
-  })
+  }) })
 }
 // 이 TV가 띄우는(띄울) 화면 번호. 보낸 설정이 아직 반영 전이면 보낸 값(메뉴판 수정 화면의 listDevices와 같은 기준)
 function tvScreen(d) {
@@ -122,16 +129,30 @@ function screenProblems(d, no) {
   var calls = screens.filter(function (s) { return s.type === 'calls' || s.callBand })
   if (calls.length) {
     // 하루 넘게 소식 없는 옛 TV 기록은 세지 않는다(M-50)
-    var now = Math.floor(Date.now() / 1000)
-    var shown = allDevices.filter(function (x) { return x.id === d.id || now - x.last_seen < 24 * 3600 })
-      .map(function (x) { return x.id === d.id ? no : tvScreen(x) })
-    if (!calls.some(function (s) { return shown.indexOf(s.no) >= 0 })) {
+    var now = serverNow()
+    var live = allDevices.filter(function (x) { return x.id === d.id || now - x.last_seen < TV_FORGET_SECONDS })
+    var showing = live.filter(function (x) {
+      var n = x.id === d.id ? no : tvScreen(x)
+      return calls.some(function (s) { return s.no === n })
+    })
+    if (!showing.length) {
       out.push('이렇게 바꾸면 번호를 보여 주는 화면(' + calls.map(function (s) { return s.no }).join('·') + '번)을 띄운 TV가 없어 번호를 불러도 손님이 못 봅니다.')
     }
   }
   return out
 }
-
+// 번호 화면을 띄운 TV가 모두 90초 넘게 끊겼으면 알릴 문구(수정 화면과 같은 기준, M-48). 확인 창이 아니라 안내로만(M-52)
+function callsDownNote(d, no) {
+  if (!screens) return ''
+  var calls = screens.filter(function (s) { return s.type === 'calls' || s.callBand })
+  var now = serverNow()
+  var showing = allDevices.filter(function (x) {
+    var n = x.id === d.id ? no : tvScreen(x)
+    return now - x.last_seen < TV_FORGET_SECONDS && calls.some(function (s) { return s.no === n })
+  })
+  if (!showing.length || showing.some(function (x) { return now - x.last_seen < TV_DOWN_SECONDS })) return ''
+  return ' 번호를 보여 주는 화면을 띄운 TV(' + showing.map(function (x) { return x.name || '이름 없는 TV' }).join(', ') + ')가 꺼져 있거나 연결이 끊겨 번호를 불러도 손님이 못 볼 수 있습니다.'
+}
 function draw(devices) {
   var list = $('list')
   list.textContent = ''
@@ -145,7 +166,7 @@ function draw(devices) {
 function card(d) {
   var r = d.reported || {}
   var want = d.desired || {}
-  var online = Math.floor(Date.now() / 1000) - d.last_seen < 45
+  var online = serverNow() - d.last_seen < 45
   var box = el('section')
   var head = el('h2')
   head.appendChild(el('span', d.name + '  '))
@@ -200,7 +221,8 @@ function card(d) {
       if (!confirm('서버 주소를 ' + server.value.trim() + ' 로 바꿀까요?\nTV가 새 주소에 붙지 못하거나, 새 서버가 이 TV를 모르면(다른 POS기·백업 없이 새로 설치한 서버) 바꾸지 않고 그대로 둡니다.\n그때는 새 POS기에 백업을 복원하거나 USB 설정 파일을 쓰세요.')) return
       body.server = server.value.trim()
     }
-    call('POST', devicePath(d.id, 'config'), body).then(function () { say(d.name + ': 설정을 보냈습니다. 15초 안팎 뒤 TV에 반영됩니다.'); load() })
+    var downNote = callsDownNote(d, body.screen)
+    call('POST', devicePath(d.id, 'config'), body).then(function () { say(d.name + ': 설정을 보냈습니다. 15초 안팎 뒤 TV에 반영됩니다.' + downNote); load() })
       .catch(function (err) { say('설정 실패: ' + err.message) })
   }
   form.appendChild(save)

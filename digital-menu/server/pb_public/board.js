@@ -104,6 +104,27 @@
     }, 300)
   })
 
+  // 서버(POS기) 시계와 TV 시계 차이(B-55). 첫 화면 깜빡임을 "부른 지 30초"로 재는데, 부른 시각은 서버 시계라서
+  // 정전 복구 직후처럼 TV 시계가 틀린 때도 맞게 잰다. index.html이 window.serverClockGapMs를 더해 쓴다.
+  var clockAt = 0
+  function measureClock() {
+    if (!api.health) return Promise.resolve()
+    clockAt = Date.now()
+    var asked = clockAt
+    return api.health().then(function (h) {
+      if (typeof h.now === 'number') window.serverClockGapMs = h.now - (asked + Date.now()) / 2
+    }, function () {})
+  }
+  var realRefresh = refresh
+  refresh = function () {
+    if (clockAt && Date.now() - clockAt > 30 * 60 * 1000) measureClock() // 30분마다 다시 잰다(기다리지 않음)
+    realRefresh()
+  }
+
   api.onBoardChange(function () { schedule(CHANGE_DELAY_MS) })
-  refresh()
+  // 처음에는 시계 차이를 재고(최대 3초) 그린다
+  var first = false
+  function go() { if (!first) { first = true; refresh() } }
+  measureClock().then(go)
+  if (api.health) setTimeout(go, 3000)
 })()
