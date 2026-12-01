@@ -341,7 +341,8 @@ function offerDraft() {
   restoreOffered = true
   var d = null
   try { d = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || 'null') } catch (e) {}
-  if (d && d.rows) d.rows = d.rows.filter(function (r) { return r.at && Date.now() - r.at <= DRAFT_MAX_MS }) // 줄마다 24시간
+  // 줄마다 24시간. 예전 판 보관본(줄마다 시각 없음)은 보관본 시각을 쓴다
+  if (d && d.rows) d.rows = d.rows.filter(function (r) { r.at = r.at || d.at; return r.at && Date.now() - r.at <= DRAFT_MAX_MS })
   if (!d || !d.rows || !d.rows.length || d.store !== me.storeId) { keepDraft(null); return }
   keepDraft(d.rows)
   var box = $('restoreNote')
