@@ -219,9 +219,10 @@ function Ensure-Login([switch]$Superuser) {
         if (Auth-With $script:Login.kind $script:Login.email $script:Login.pw) { return $true }
     }
     if ($env:HWTEST_EMAIL -and -not $Superuser) {
-        $kind = if ($env:HWTEST_KIND) { $env:HWTEST_KIND } else { 'users' }
-        if ($kind -eq '_superusers' -and -not (Server-IsLocal)) { Say '   HWTEST_KIND=_superusers 는 POS기에서만 씁니다(비밀번호를 보내지 않음).' 'Yellow'; return $false }
-        if (Auth-With $kind $env:HWTEST_EMAIL (Ask-Secret '')) { return $true }
+        $kind = if ($env:HWTEST_KIND) { $env:HWTEST_KIND } elseif ($env:HWTEST_EMAIL -like 'as@*') { '_superusers' } else { 'users' }
+        if ($kind -eq '_superusers' -and -not (Server-IsLocal)) { Say '   A/S 관리자(as@…, HWTEST_KIND=_superusers)는 POS기에서만 씁니다(비밀번호를 보내지 않음).' 'Yellow' }
+        elseif ($kind -eq '_superusers') { if (Auth-With $kind $env:HWTEST_EMAIL (Ask-Secret '   A/S 관리자 비밀번호(화면에 안 보임)' -NoEnv)) { return $true } }
+        elseif (Auth-With $kind $env:HWTEST_EMAIL (Ask-Secret '')) { return $true }
     }
     if (-not $script:Interactive) { return $false }
     # A/S 관리자 로그인은 POS기 자신(127.0.0.1)에서만 받는다(점검표 B-64). 다른 PC에서는 비밀번호를 보내지 않는다.
@@ -1144,7 +1145,7 @@ $script:Checks['adb.foreign'] = {
     $d = "새 키로 adb connect $serial → '$($c.out)', 상태 '$state'"
     if ($state -eq 'device') { return (Res 'fail' "$d — 허용 없이 바로 붙음(ro.adb.secure 꺼짐)") }
     # 포트가 닫혀 접속 자체가 안 되면 인증을 시험한 것이 아니다(점검표 M-66). 합격으로 치지 않는다.
-    if ($state -notmatch 'unauthorized' -and ([string]$c.out) -notmatch 'unauthorized|authenticate|connected to') {
+    if ($state -notmatch 'unauthorized' -and ([string]$c.out) -notmatch 'unauthorized|authenticate') {
         return (Res 'skip' "$d — TV에 접속하지 못해 인증을 시험하지 못함. POS기 TV 관리 화면에서 A/S 연결이 '열림'인지 보고 다시 하세요")
     }
     return (Res 'pass' "$d — 허용 없이는 못 붙음(TV에 허용 창이 떴는지 사람이 봅니다)")
