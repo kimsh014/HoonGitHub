@@ -12,8 +12,9 @@ tools: Read, Grep, Glob, Edit, Write, Bash
 - `AndroidManifest.xml`, `res/values/strings.xml`, `build.sh`, `install-board-app.bat`, `testpage/`(서버 없이 앱을 보는 시험 페이지).
 
 # 규칙
-- 장비는 자체 보드 두 종이다: CTF3568(RK3568, 안드로이드 11, 4GB/32GB, 1차 주력)과 IOT-3288A(RK3288, 안드로이드 5.1.1, 2GB/8GB, 100Mbps 랜, USB 기본 호스트 모드). 앱은 안드로이드 5(API 21) 이상을 지원한다(PR #20). API 21보다 새 API는 반드시 버전 검사 후 쓴다.
-- RK3288은 메모리 2GB·저장공간 8GB라 `last.mht`·화면 저장·캐시 크기를 작게 유지한다. 앱이 꺼지면 감시 프로세스(Watchdog)가 다시 띄우는 흐름을 깨지 않는다.
+- 장비는 자체 보드 CTF3568(RK3568, 안드로이드 11, 4GB/32GB)이다. 앱은 안드로이드 11(API 30) 이상만 지원한다(12/2 사용자 결정, minSdk 30). IOT-3288A(안드로이드 5.1.1)는 지원하지 않는다. API 30보다 새 API만 버전 검사 후 쓰고, 30 아래용 분기는 다시 넣지 않는다.
+- 보드 기본 WebView는 업데이트되지 않아 크롬 83급일 수 있다(flex gap 없음, `pb_public/legacy.js`가 대신).
+- 앱 프로세스가 꺼지면 감시 프로세스(Watchdog, `:watch`)가 1분 안에 다시 띄우는 흐름을 깨지 않는다.
 - 제조사 확인 전인 기능(CTF3568 4K 실제 렌더링, 원격 지원, 예약 전원·정전 복구 자동 켜짐)은 된다고 가정하지 않는다. 루트 CLAUDE.md의 "장비·화면 기준"을 따른다.
 - 빌드는 Gradle 없이 `build.sh`(aapt2 → javac → d8 → apksigner)로 한다. 라이브러리(AndroidX 등)를 더하지 않는다. 더해야 하면 먼저 사용자에게 묻는다.
 - 매장 LAN의 `http://` 주소를 쓰므로 평문 HTTP 허용 설정을 지우지 않는다.

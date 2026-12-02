@@ -5,7 +5,6 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -33,7 +32,7 @@ public class SettingsActivity extends Activity {
     /** 메뉴판이 찾은 새 POS기 주소(B-48). 있으면 서버 주소 칸에 미리 넣고 저장 버튼에서 시작한다. */
     static final String EXTRA_SUGGEST = "suggestServer", EXTRA_SUGGEST_NAME = "suggestName", EXTRA_SUGGEST_NO_MENU = "suggestNoMenu";
     private TextView status;
-    private Button overlay, unknown;
+    private Button overlay, unknown, files;
 
     // 리모컨 확인 버튼을 실수로 2초 눌러 열린 경우, 손님 앞에 설정 화면이 계속 떠 있지 않게 2분 동안 손대지 않으면 메뉴판으로 돌아간다
     private static final long IDLE_MS = 2 * 60 * 1000;
@@ -90,9 +89,11 @@ public class SettingsActivity extends Activity {
 
         overlay = button(l, "부팅 때 자동 실행 허용 (다른 앱 위에 표시)", v -> open(
                 new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))));
-        unknown = button(l, "업데이트 설치 허용 (출처를 알 수 없는 앱)", v -> open(Build.VERSION.SDK_INT >= 26
-                ? new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()))
-                : new Intent(Settings.ACTION_SECURITY_SETTINGS))); // 안드로이드 7 이하: 보안 > 알 수 없는 출처
+        unknown = button(l, "업데이트 설치 허용 (출처를 알 수 없는 앱)", v -> open(
+                new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()))));
+        // bat(adb) 없이 APK만 깐 보드는 USB 설정 파일을 못 읽는다(M-25)
+        files = button(l, "USB 설정 파일 읽기 허용 (모든 파일 접근)", v -> open(
+                new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + getPackageName()))));
         // 이 앱이 홈 앱이면 와이파이 설정 등으로 나갈 길이 여기뿐이다
         button(l, "안드로이드 설정 열기 (와이파이 등)", v -> open(new Intent(Settings.ACTION_SETTINGS)));
 
@@ -113,9 +114,10 @@ public class SettingsActivity extends Activity {
         super.onResume();
         resetIdle();
         // 권한 화면에서 돌아오면 이미 허용된 버튼은 숨긴다
-        // '다른 앱 위에 표시'는 안드로이드 10+ 에서만 부팅 자동 실행에 필요하다
-        overlay.setVisibility(Build.VERSION.SDK_INT < 29 || Settings.canDrawOverlays(this) ? View.GONE : View.VISIBLE);
-        unknown.setVisibility(Updater.installAllowed(this) ? View.GONE : View.VISIBLE);
+        // '다른 앱 위에 표시'가 있어야 부팅 때 자동 실행된다
+        overlay.setVisibility(Settings.canDrawOverlays(this) ? View.GONE : View.VISIBLE);
+        unknown.setVisibility(Updater.canInstall(this) ? View.GONE : View.VISIBLE);
+        files.setVisibility(UsbConfig.canRead(this) ? View.GONE : View.VISIBLE);
         String up = prefs.getString("updateName", null);
         if (up != null && status.getText().length() == 0) status.setText("새 버전이 있습니다: " + up);
     }
