@@ -800,7 +800,7 @@ public class MainActivity extends Activity {
             if (file == null) {
                 // '모든 파일 접근' 권한이 없으면 폴더를 못 읽어 '파일 없음'과 구별이 안 된다. 그때만 안내한다(점검표 M-25)
                 if (mounted && !UsbConfig.canRead(this)) {
-                    String why = "USB 파일을 읽을 권한이 없습니다. PC에서 install-board-app.bat 을 다시 실행하세요";
+                    String why = "USB 파일을 읽을 권한이 없습니다. 설정 화면의 'USB 설정 파일 읽기 허용'을 누르거나 PC에서 install-board-app.bat 을 다시 실행하세요";
                     main.post(() -> { // 꽂을 때마다 알린다
                         prefs.edit().putString("usbResult", "실패: " + why).apply();
                         Toast.makeText(this, why, Toast.LENGTH_LONG).show();

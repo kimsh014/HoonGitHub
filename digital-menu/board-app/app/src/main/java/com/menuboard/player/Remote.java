@@ -250,10 +250,16 @@ final class Remote {
     }
 
     /** 이번 부팅을 가리키는 숫자(부팅 횟수).
-     *  시계로 대신하지 않는다: 시계 배터리 없는 보드는 정전 뒤 늘 같은 시각으로 켜져 '같은 부팅'으로 보일 수 있다. */
+     *  시계로 대신하지 않는다: 시계 배터리 없는 보드는 정전 뒤 늘 같은 시각으로 켜져 '같은 부팅'으로 보일 수 있다.
+     *  펌웨어가 부팅 횟수를 주지 않으면 앱 프로세스마다 다른 값을 써서, 앱이 다시 켜지면 잠긴다(안전한 쪽). */
     private static int bootCount(Context c) {
-        return Settings.Global.getInt(c.getContentResolver(), Settings.Global.BOOT_COUNT, -1);
+        int n = Settings.Global.getInt(c.getContentResolver(), Settings.Global.BOOT_COUNT, -1);
+        if (n >= 0) return n;
+        if (processBootId == 0) processBootId = 1000 + new java.util.Random().nextInt(1 << 30);
+        return processBootId;
     }
+
+    private static int processBootId;
 
     static boolean canAdb(Context c) {
         return c.checkPermission(Manifest.permission.WRITE_SECURE_SETTINGS, android.os.Process.myPid(),
