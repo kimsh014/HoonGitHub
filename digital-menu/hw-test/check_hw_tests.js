@@ -102,6 +102,7 @@ const what = {
   'tv.openAdb': 'A/S 연결(adb)을 정해진 분만큼 열고 네트워크 adb로 붙기(필요하면 A/S 관리자 로그인)',
   'adb.info': '보드 모델·칩·안드로이드·해상도·ro.adb.secure·/data 빈 공간·온도(getprop 전체 저장)',
   'adb.app': '앱 버전, WRITE_SECURE_SETTINGS·다른 앱 위에 표시 등 권한',
+  'adb.screen': '화면 꺼짐 시간·전원 연결 중 켜 둠·잠금 화면 설정을 기록, 지금 화면이 꺼져 있으면 실패',
   'adb.home': '홈 앱 지정 여부와 맨 앞 화면',
   'adb.crash': '이번 부팅 뒤 메뉴판 앱 꺼짐(FATAL) 기록, logcat 저장',
   'adb.shot': 'adb로 TV 화면 캡처',
