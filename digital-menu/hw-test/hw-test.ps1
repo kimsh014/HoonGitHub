@@ -712,6 +712,38 @@ $script:Checks['win.folderAcl'] = {
     return (Res 'pass' ('폴더 권한: ' + ($seen -join ', ')) $null @($copy))
 }
 
+# 설치 때 생긴 A/S 비밀번호 파일(install-server.ps1의 AS-관리자-비밀번호.txt)이 남았는지, 일반 사용자가 읽을 수 있는지(점검표 B-66).
+$script:Checks['win.asPwFile'] = {
+    param($a)
+    if (-not $script:IsWindows) { return (Res 'skip' 'Windows가 아님') }
+    $f = Join-Path $ServerDir 'AS-관리자-비밀번호.txt'
+    if (-not (Test-Path -LiteralPath $f)) { return (Res 'pass' "비밀번호 파일 없음($f)") }
+    $broad = @('S-1-5-32-545', 'S-1-5-11', 'S-1-1-0', 'S-1-5-4')   # Users, Authenticated Users, Everyone, Interactive
+    $read = [Security.AccessControl.FileSystemRights]'ReadData'
+    $bad = @()
+    foreach ($ace in (Get-Acl -LiteralPath $f).Access) {
+        $sid = ''
+        try { $sid = $ace.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value } catch { $sid = [string]$ace.IdentityReference }
+        if ($broad -contains $sid -and $ace.AccessControlType -eq 'Allow' -and (($ace.FileSystemRights -band $read) -ne 0)) { $bad += "$($ace.IdentityReference) $($ace.FileSystemRights)" }
+    }
+    $age = [math]::Round(((Get-Date) - (Get-Item -LiteralPath $f).LastWriteTime).TotalHours, 1)
+    if ($bad.Count) { return (Res 'fail' ("비밀번호 파일이 남아 있고 일반 사용자가 읽을 수 있음: " + ($bad -join '; '))) }
+    return (Res 'fail' "비밀번호 파일이 남아 있음($age 시간 전, 관리자·SYSTEM만 읽기). A/S 기록에 옮겼으면 지우세요")
+}
+
+# 원격 지원 등으로 8090이 바깥으로 중계되는지: Windows 포트 중계(netsh portproxy) 설정(점검표 R-16).
+$script:Checks['win.portproxy'] = {
+    param($a)
+    if (-not $script:IsWindows) { return (Res 'skip' 'Windows가 아님') }
+    $o = Native "$env:SystemRoot\System32\netsh.exe" @('interface', 'portproxy', 'show', 'all')
+    $copy = Ev 'netsh-portproxy.txt'; [IO.File]::WriteAllText($copy, $o.out, $Utf8)
+    $rows = @(([string]$o.out) -split "`r?`n" | Where-Object { $_ -match '^\s*[\d\.\*:a-fA-F]+\s+\d+\s+\S+\s+\d+\s*$' })
+    if (-not $rows.Count) { return (Res 'pass' 'Windows 포트 중계 설정 없음' $null @($copy)) }
+    $hit = @($rows | Where-Object { $_ -match '\s8090\s*$' -or $_ -match '\s8090\s' })
+    if ($hit.Count) { return (Res 'fail' ('8090으로 이어지는 포트 중계: ' + (($hit | ForEach-Object { $_.Trim() }) -join '; ')) $null @($copy)) }
+    return (Res 'pass' ('포트 중계가 있지만 8090은 아님: ' + (($rows | ForEach-Object { $_.Trim() }) -join '; ')) $null @($copy))
+}
+
 $script:Checks['win.clock'] = {
     param($a)
     $parts = @(); $fails = @()
@@ -1297,7 +1329,7 @@ function Summarize-Monitor([string]$csv, [double]$every) {
 $script:CurStep = ''
 $script:StepStart = $null
 # 사람이 아무것도 하지 않아도 되는 검사(-AutoOnly 때 이것만 돈다)
-$script:Passive = @('build.apk', 'server.health', 'server.lan', 'server.task', 'win.bootToServer', 'win.firewall', 'win.power', 'win.updateHours',
+$script:Passive = @('build.apk', 'win.asPwFile', 'win.portproxy', 'server.health', 'server.lan', 'server.task', 'win.bootToServer', 'win.firewall', 'win.power', 'win.updateHours',
     'win.defender', 'win.antivirus', 'win.folderAcl', 'win.clock', 'server.backups', 'tv.list', 'tv.shot',
     'adb.info', 'adb.app', 'adb.home', 'adb.crash', 'adb.mem', 'adb.wifi')
 
@@ -1611,7 +1643,7 @@ function Self-Test($tests) {
     New-Run
     $script:Run.tester = 'selftest'
     # 사람이 필요 없는 검사를 모두 돌려 스크립트 오류(error)가 없는지 본다. 기기 판정(pass/fail)은 상관없다.
-    $safe = @('pc.info', 'win.power', 'win.updateHours', 'win.defender', 'win.antivirus', 'win.clock', 'server.health', 'server.lan', 'server.task', 'win.firewall', 'tv.list', 'tv.reported', 'tv.shot', 'load.calls', 'monitor', 'adb.info', 'net.blocked')
+    $safe = @('pc.info', 'win.portproxy', 'win.asPwFile', 'win.power', 'win.updateHours', 'win.defender', 'win.antivirus', 'win.clock', 'server.health', 'server.lan', 'server.task', 'win.firewall', 'tv.list', 'tv.reported', 'tv.shot', 'load.calls', 'monitor', 'adb.info', 'net.blocked')
     $fake = [pscustomobject]@{ id = 'SELF'; title = '스스로 점검'; risks = @() }
     foreach ($c in $safe) {
         $args2 = switch ($c) {
