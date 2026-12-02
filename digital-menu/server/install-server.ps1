@@ -165,6 +165,11 @@ $savedPassword = $false
 if ($r.Code -eq 0) {
     $savedPassword = $true
     Ok "$AsEmail 의 비밀번호를 새로 만들었습니다."
+    if ($Reset) {
+        # --reset: 서버가 다음에 켜질 때 $AsEmail 말고 다른 A/S 관리자 계정을 지운다(점검표 B-67, pb_hooks/superuser.pb.js)
+        Set-Content -Path (Join-Path $PbData 'menuboard_reset_admins.txt') -Value $AsEmail -NoNewline -Encoding ASCII
+        Ok "다른 A/S 관리자 계정이 있으면 서버가 켜질 때 지웁니다."
+    }
 } elseif (-not $Reset -and $r.Out -match 'unique') {
     $password = $null
     Ok "$AsEmail 계정이 이미 있어 그대로 둡니다. 비밀번호를 새로 만들려면: install-server.bat --reset"

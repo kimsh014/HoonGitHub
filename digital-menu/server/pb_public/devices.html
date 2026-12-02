@@ -17,6 +17,9 @@ input,select,button{font:inherit;min-height:2.6rem;padding:0 .5rem}
 input[type=number]{width:6rem}
 label{display:inline-flex;align-items:center;gap:.25rem}
 .on{color:#080;font-weight:700}.off{color:#c00;font-weight:700}
+#suBar,#suEnded{position:fixed;left:0;right:0;bottom:0;z-index:5;margin:0;padding:.6rem 1rem;background:#fee;border-top:3px solid #c00}
+#suPassword.masked{-webkit-text-security:disc}
+body{padding-bottom:5rem}
 .muted{color:#666;font-size:.85em}
 .shot{max-width:100%;max-height:60vh;border:1px solid #999;display:block;margin-top:.5rem}
 textarea{width:100%;box-sizing:border-box;font:16px/1.4 monospace;min-height:11rem}
@@ -35,16 +38,20 @@ textarea{width:100%;box-sizing:border-box;font:16px/1.4 monospace;min-height:11r
 <details id="suAuth" hidden>
   <summary>A/S 기사 로그인 (A/S 관리자 계정)</summary>
   <p class="muted">TV를 맞추고 [지금 설정 확정]을 누를 때 씁니다. 사장님 로그인은 그대로 둡니다. 로그인은 이 기기에 저장하지 않으며, 이 창을 닫거나 1시간이 지나면 끝납니다.
-    메뉴 수정은 이 계정으로 할 수 없습니다. <b>POS기에서 로그인하세요</b>(폰은 매장 와이파이로 비밀번호를 보냅니다).</p>
-  <div class="row"><input id="suEmail" type="email" placeholder="A/S 관리자 이메일" autocomplete="off"><input id="suPassword" type="password" placeholder="A/S 관리자 비밀번호" autocomplete="off">
+    메뉴 수정은 이 계정으로 할 수 없습니다. <b>POS기에서 로그인하세요</b>(폰은 매장 와이파이로 비밀번호를 보냅니다).
+    <b>브라우저가 비밀번호 저장을 물으면 [안 함]</b>을 누르세요. 비밀번호 숫자는 키보드 위쪽 숫자 줄로 치세요(오른쪽 숫자패드는 번호 처리 앱이 가져갑니다).</p>
+  <div class="row"><input id="suEmail" type="email" placeholder="A/S 관리자 이메일" autocomplete="off"><input id="suPassword" type="password" placeholder="A/S 관리자 비밀번호" autocomplete="off" autocapitalize="off" spellcheck="false">
     <button id="suLogin">A/S 관리자로 로그인</button></div>
 </details>
+
+<div id="suEnded" class="off" hidden><span id="suEndedText"></span> <button id="suAgain">A/S 관리자로 다시 로그인</button> <button id="suToOwner">사장님 계정으로 보기</button></div>
 
 <div id="app" hidden>
   <div id="suBar" class="off" hidden></div>
   <section>
     <h2>TV 목록</h2>
     <p class="muted">TV가 15초마다 이 서버에 알려 옵니다. 바꾼 설정·재시작·화면 보기는 15초 안팎 뒤에 TV에 반영됩니다.</p>
+    <div id="adminCount" class="off" hidden></div>
     <div id="list"></div>
   </section>
   <section id="asBox" hidden>
@@ -80,23 +87,33 @@ function el(tag, text, cls) { var e = document.createElement(tag); if (text != n
 // api.js와 같은 로그인 정보를 읽기만 한다(저장·삭제는 api.js가 한다).
 // A/S 관리자로 로그인했으면(B-62) 그 로그인을 쓴다. 이 화면 메모리에만 두고 1시간이 지나면 버린다.
 // 로그인한 지 1시간, 또는 15분 동안 손대지 않으면 끝낸다(B-65: 기사가 로그아웃하지 않고 철수해도 오래 남지 않게)
-var suSession = null, SU_MINUTES = 60, SU_IDLE_MINUTES = 15, suJustEnded = false, lastTouch = Date.now()
+// 끝나면 매장 로그인으로 조용히 돌아가지 않고 멈춰서 [다시 로그인]/[사장님 계정으로 보기]를 고르게 한다(M-67).
+// 그 사이 누른 일은 어느 계정으로도 보내지 않는다.
+var suSession = null, suEnded = null, SU_MINUTES = 60, SU_IDLE_MINUTES = 15, lastTouch = Date.now()
 if (window.addEventListener) ['click', 'keydown', 'touchstart'].forEach(function (k) { document.addEventListener(k, function () { lastTouch = Date.now() }, true) })
 function suEndsAt() { return suSession ? Math.min(suSession.until, lastTouch + SU_IDLE_MINUTES * 60000) : 0 }
 function suActive() {
   if (suSession && Date.now() > suEndsAt()) {
-    var idle = Date.now() > lastTouch + SU_IDLE_MINUTES * 60000
-    suSession = null; suJustEnded = true
-    api.session().then(start).then(function () {
-      say('A/S 관리자 로그인이 ' + (idle ? SU_IDLE_MINUTES + '분 동안 쓰지 않아' : '1시간이 지나') + ' 끝났습니다. 계속하려면 다시 로그인해 주세요.')
-    }) // 매장 로그인이 있으면 그것으로 돌아감
+    suEnded = { idle: Date.now() > lastTouch + SU_IDLE_MINUTES * 60000, email: suSession.email }
+    suSession = null
+    showEnded()
   }
   return !!suSession
 }
+function showEnded() {
+  clearInterval(timer)
+  $('app').hidden = true
+  $('auth').hidden = true
+  $('suBar').hidden = true
+  $('suEnded').hidden = false
+  $('suEndedText').textContent = 'A/S 관리자 로그인이 ' + (suEnded.idle ? SU_IDLE_MINUTES + '분 동안 쓰지 않아' : '1시간이 지나') +
+    ' 끝났습니다. 확정·설정은 아직 보내지 않았습니다. 이어서 하려면 다시 로그인해 주세요.'
+}
+// 지금 어느 계정으로 보내는지(확인 창에 보여 줌, M-67)
+function whoAmI() { return suSession ? 'A/S 관리자(' + suSession.email + ')' : '매장 계정(사장님)' }
 function token() {
   if (suActive()) return suSession.token
-  // 방금 끝난 A/S 관리자 로그인으로 누른 일은 매장 계정으로 이어 보내지 않는다(실패하게 둠)
-  if (suJustEnded) { suJustEnded = false; return '' }
+  if (suEnded) return '' // 끝난 A/S 로그인 화면에서 누른 일은 매장 계정으로 보내지 않는다
   try { return JSON.parse(localStorage.getItem('menuboard_auth')).token } catch (e) { return '' }
 }
 // asToken이 있으면 매장 계정 대신 A/S 관리자 로그인으로 부른다(A/S 연결 열기). 저장하지 않고 이 화면에만 둔다.
@@ -236,7 +253,7 @@ function card(d) {
           parts.push(labels[k] + ': ' + (n == null ? '?' : shows[k](n)) + ' → ' + shows[k](b) + (n === b ? ' (그대로)' : ''))
         })
         var warn = log.admin ? '\n주의: A/S 관리자가 바꾼 설정입니다. 되돌리면 기사가 맞춘 값이 풀릴 수 있습니다.' : ''
-        if (!confirm(d.name + '의 설정을 바꾸기 전으로 되돌릴까요? (지금 → 돌아갈 값)\n' + (parts.length ? parts.join('\n') : '바뀌는 칸이 없습니다') +
+        if (!confirm('[' + whoAmI() + '로 보냄]\n' + d.name + '의 설정을 바꾸기 전으로 되돌릴까요? (지금 → 돌아갈 값)\n' + (parts.length ? parts.join('\n') : '바뀌는 칸이 없습니다') +
           '\n(서버 주소는 되돌리지 않습니다)' + warn)) return
         // 느린 와이파이에서 두 번 누르면 되돌리기를 다시 되돌린다. 응답이 올 때까지 잠근다
         undoBtn.disabled = true
@@ -247,7 +264,8 @@ function card(d) {
       // A/S 기사가 일을 마칠 때: 지금 설정을 확정해 다음 날 되돌리기가 중간 시험값으로 가지 않게(B-59)
       var confirmBtn = el('button', '지금 설정 확정(A/S 끝)')
       confirmBtn.onclick = function () {
-        if (!confirm(d.name + '의 지금 설정을 확정할까요? 확정하면 [직전 설정으로 되돌리기]가 없어집니다.')) return
+        if (!confirm('[' + whoAmI() + '로 확정]\n' + d.name + '의 지금 설정을 확정할까요? 확정하면 [직전 설정으로 되돌리기]가 없어집니다.' +
+          (suSession ? '' : '\n(A/S 기사라면 [A/S 기사 로그인]으로 먼저 로그인해 주세요. 매장 계정으로 확정하면 "매장 계정"으로 남습니다.)'))) return
         confirmBtn.disabled = true
         call('POST', devicePath(d.id, 'config/confirm'), { at: log.at }).then(function () { say(d.name + ': 지금 설정을 확정했습니다.'); load() })
           .catch(function (err) { confirmBtn.disabled = false; say('확정 실패: ' + err.message) })
@@ -389,10 +407,15 @@ var timer = null
 function showSuBar() {
   if (!suSession) return
   var left = Math.max(0, Math.ceil((suEndsAt() - Date.now()) / 60000))
-  $('suBar').textContent = 'A/S 관리자로 로그인 중(' + suSession.email + ', ' + left + '분 뒤 끝남' + (left <= 5 ? ' — 곧 끝납니다. TV마다 [지금 설정 확정]을 먼저 눌러 주세요' : '') +
+  var idleSoon = lastTouch + SU_IDLE_MINUTES * 60000 < suSession.until // 1시간보다 쉬는 시간이 먼저 끝남
+  // 쉬는 시간 끝남도 1시간 끝남과 똑같이 5분 전부터 예고한다(M-68)
+  $('suBar').textContent = 'A/S 관리자로 로그인 중(' + suSession.email + ', ' + left + '분 뒤 끝남' +
+    (left <= 5 ? (idleSoon ? ' — 곧 끝납니다. 화면을 한 번 누르면 ' + SU_IDLE_MINUTES + '분 늘어납니다' : ' — 곧 끝납니다. TV마다 [지금 설정 확정]을 먼저 눌러 주세요') : '') +
     '). 이 서버의 모든 TV가 보입니다. 끝나면 TV마다 [지금 설정 확정]을 누르고 [로그아웃]해 주세요(사장님 로그인은 그대로 남습니다).'
 }
 function start(session) {
+  if (suEnded) { showEnded(); return }
+  $('suEnded').hidden = true
   session = session || (suActive() ? { as: true } : null)
   $('auth').hidden = !!session
   $('app').hidden = !session
@@ -403,6 +426,11 @@ function start(session) {
   if (!session) return
   load().catch(function (err) { say('읽기 실패: ' + err.message) })
   timer = setInterval(function () { if (suSession && !suActive()) return; showSuBar(); load().catch(function () {}) }, 10000)
+  // A/S 관리자 계정이 하나보다 많으면 누가 더 만든 것이다(B-67). --reset으로 정리한다
+  call('GET', '/api/menuboard/admins').then(function (r) {
+    $('adminCount').hidden = !(r.count > 1)
+    $('adminCount').textContent = 'A/S 관리자 계정이 ' + r.count + '개 있습니다. 설치 때 만든 1개만 있어야 합니다. A/S에 알려 POS기에서 install-server.bat --reset 을 해 주세요.'
+  }, function () {})
 }
 
 // A/S 연결은 A/S 관리자 계정(설치 때 만든 관리자)으로만 연다. 사장님 계정으로는 열리지 않는다(점검표 R-1).
@@ -448,7 +476,30 @@ $('login').onclick = function () {
 }
 $('logout').onclick = function () {
   if (suSession) { suSession = null; api.session().then(start); return } // A/S 관리자 로그인만 끝내고, 매장 로그인이 있으면 그것으로 돌아감
+
   api.logout().then(function () { start(null) })
+}
+// 끝난 A/S 로그인(M-67): 다시 로그인하거나, 사장님 계정으로 돌아가기를 고른다
+$('suAgain').onclick = function () {
+  $('suEnded').hidden = true
+  $('auth').hidden = true
+  $('suAuth').hidden = false
+  $('suAuth').open = true
+  $('suEmail').value = $('suEmail').value || (suEnded && suEnded.email) || ''
+  $('suPassword').focus()
+}
+$('suToOwner').onclick = function () {
+  suEnded = null
+  $('suEnded').hidden = true
+  api.session().then(start).then(function () { say('사장님 계정으로 보고 있습니다. 여기서 누르는 일은 매장 계정으로 기록됩니다.') })
+}
+// 비밀번호 저장 제안을 덜 받게(B-66): 크롬·엣지는 글자를 가리는 일반 칸으로 받는다(저장 대상인 비밀번호 칸이 아님)
+if (window.CSS && CSS.supports && CSS.supports('-webkit-text-security', 'disc')) {
+  $('suPassword').type = 'text'
+  $('suPassword').className = 'masked'
+  $('suPassword').setAttribute('autocomplete', 'off')
+} else {
+  $('suPassword').setAttribute('autocomplete', 'new-password')
 }
 $('suLogin').onclick = function () {
   fetch('/api/collections/_superusers/auth-with-password', {
@@ -458,6 +509,8 @@ $('suLogin').onclick = function () {
     return res.json().then(function (data) {
       if (!res.ok) throw new Error(res.status === 429 ? '너무 여러 번 틀렸습니다. 1분 뒤에 다시 해 주세요.' : 'A/S 관리자 이메일·비밀번호를 확인해 주세요.')
       suSession = { token: data.token, email: $('suEmail').value, until: Date.now() + SU_MINUTES * 60000 }
+      suEnded = null
+      lastTouch = Date.now()
       $('suPassword').value = ''
       start({ as: true })
       say('A/S 관리자로 로그인했습니다. 1시간 뒤 저절로 끝납니다.')
