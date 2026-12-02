@@ -90,6 +90,8 @@ const what = {
   'win.defender': 'Defender 검사 예외에 서버 폴더',
   'win.antivirus': '보안 센터에 등록된 백신 목록(기록만)',
   'win.folderAcl': '일반 사용자(Users·Everyone 등)가 서버 폴더·run-server.ps1·pocketbase.exe·data.db에 쓸 권한이 없는지',
+  'win.asPwFile': '설치 때 생긴 A/S 비밀번호 파일이 남았는지(남으면 실패), 일반 사용자가 읽을 수 있는지',
+  'win.portproxy': 'Windows 포트 중계(netsh portproxy)로 8090이 이어지는지',
   'win.clock': 'POS기·서버·TV 시계 차이(60초 이하), w32tm 상태',
   'server.backups': 'pb_data 크기, 백업 개수·크기, C 빈 공간이 백업 10개를 감당하는지',
   'pos.resources': '정해진 시간 동안 CPU·남은 메모리·pocketbase 메모리(CSV 저장)',
