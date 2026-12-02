@@ -18,7 +18,7 @@ public class InstallReceiver extends BroadcastReceiver {
             Intent confirm = i.getParcelableExtra(Intent.EXTRA_INTENT);
             if (confirm != null) {
                 c.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                watchConfirm(c.getApplicationContext());
+                watchConfirm(c.getApplicationContext(), i.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1));
             }
             return;
         }
@@ -34,10 +34,18 @@ public class InstallReceiver extends BroadcastReceiver {
     static final long CONFIRM_WAIT_MS = 3 * 60_000;
     private static final Handler WAIT = new Handler(Looper.getMainLooper());
 
-    private static void watchConfirm(Context c) {
+    private static void watchConfirm(Context c, int sessionId) {
         WAIT.removeCallbacksAndMessages(null);
         WAIT.postDelayed(() -> {
-            Log.w("MenuBoard", "업데이트 설치 확인이 3분 동안 없어 메뉴판으로 돌아갑니다");
+            Log.w("MenuBoard", "업데이트 설치 확인이 3분 동안 없어 설치를 멈추고 메뉴판으로 돌아갑니다");
+            // 설치 작업을 실제로 버려, 남은 확인 창이 나중에 눌려 영업 중에 앱이 바뀌는 일이 없게 한다
+            if (sessionId >= 0) {
+                try {
+                    c.getPackageManager().getPackageInstaller().abandonSession(sessionId);
+                } catch (RuntimeException e) {
+                    Log.w("MenuBoard", "설치 작업 정리 실패", e);
+                }
+            }
             String why = "설치가 취소됐습니다. 영업이 끝난 뒤 다시 설치하세요";
             c.getSharedPreferences("board", Context.MODE_PRIVATE).edit().putString("updateResult", why).apply();
             c.startActivity(new Intent(c, MainActivity.class)

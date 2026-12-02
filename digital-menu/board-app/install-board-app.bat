@@ -75,11 +75,14 @@ call :step "매장 서버에서 받은 업데이트 설치" warn shell appops se
 rem USB 메모리의 설정 파일(menuboard.txt) 읽기: 모든 파일 접근
 echo [4/6] USB 설정 파일 읽기 허용
 rem 천장에 단 뒤에는 고치기 어려워(B-70) 꼭 필요한 항목으로 보고, 실제로 허용됐는지 다시 읽어 확인한다
+set "MESFAIL=!FAILS!"
 call :step "USB 설정 파일 읽기(모든 파일 접근)" fail shell appops set com.menuboard.player MANAGE_EXTERNAL_STORAGE allow
-"%ADB%" shell appops get com.menuboard.player MANAGE_EXTERNAL_STORAGE 2>&1 | findstr /i "allow" >nul
-if errorlevel 1 (
-  echo   [실패] USB 설정 파일 읽기 권한이 실제로 허용되지 않았습니다. 천장에 단 뒤 USB 메모리로 서버 주소를 고칠 수 없습니다.
-  set /a FAILS+=1
+if !FAILS! EQU !MESFAIL! (
+  "%ADB%" shell appops get com.menuboard.player MANAGE_EXTERNAL_STORAGE 2>&1 | findstr /i "allow" >nul
+  if errorlevel 1 (
+    echo   [실패] USB 설정 파일 읽기 권한이 실제로 허용되지 않았습니다. 천장에 단 뒤 USB 메모리로 서버 주소를 고칠 수 없습니다.
+    set /a FAILS+=1
+  )
 )
 rem A/S 연결 잠금: 앱이 ADB를 평소 꺼 두고, 관리 화면(TV 관리)이나 USB 설정 파일로 연 시간에만 켠다.
 rem 주의: 이 줄 다음부터는 관리 화면에서 'A/S 연결 열기'를 해야 이 PC에서 adb로 붙을 수 있다.

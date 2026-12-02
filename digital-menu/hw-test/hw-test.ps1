@@ -1050,7 +1050,8 @@ $script:Checks['adb.app'] = {
     # 화면 꺼짐(B-71): 전원 연결 중 항상 켬(7)이어야 앱이 꺼지거나 설정 창이 떠 있어도 화면이 검게 되지 않는다
     $stay = (Sh 'settings get global stay_on_while_plugged_in').Trim()
     $sot = (Sh 'settings get system screen_off_timeout').Trim()
-    $d += ", stay_on_while_plugged_in=$stay, screen_off_timeout=$sot"
+    $lock = (Sh 'locksettings get-disabled').Trim()
+    $d += ", stay_on_while_plugged_in=$stay, screen_off_timeout=$sot, 잠금 화면 꺼짐=$lock"
     if ($stay -ne '7') { $fails += "전원 연결 중 화면 항상 켬이 아님(stay_on_while_plugged_in=$stay, B-71)" }
     if ($fails.Count) { return (Res 'fail' ("$d — " + ($fails -join ', ')) $null @($file)) }
     return (Res 'pass' $d $null @($file))
