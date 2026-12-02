@@ -1045,8 +1045,32 @@ $script:Checks['adb.app'] = {
     if (-not $wss) { $fails += 'WRITE_SECURE_SETTINGS 가 없음(A/S 연결 잠금이 안 됨)' }
     # '다른 앱 위에 표시'가 있어야 부팅 때 자동 실행된다
     if ($ops['SYSTEM_ALERT_WINDOW'] -notmatch 'allow') { $fails += '다른 앱 위에 표시가 허용되지 않음(부팅 때 안 뜰 수 있음)' }
+    # USB 메모리의 menuboard.txt를 읽으려면 '모든 파일 접근'(안드로이드 11+)이 있어야 한다. 없으면 천장에 단 뒤 USB로 고칠 수 없다(점검표 B-70).
+    if ($sdk -ge 30 -and $ops['MANAGE_EXTERNAL_STORAGE'] -notmatch 'allow') { $fails += "모든 파일 접근(MANAGE_EXTERNAL_STORAGE)이 허용되지 않음 — USB 설정 파일을 못 읽음. 설치 bat을 다시 돌리거나 설정 화면의 '모든 파일 접근'으로 허용(B-70)" }
     if ($fails.Count) { return (Res 'fail' ("$d — " + ($fails -join ', ')) $null @($file)) }
     return (Res 'pass' $d $null @($file))
+}
+
+# 화면 꺼짐 시간·잠금 화면(점검표 B-71). 앱이 다시 뜰 때 화면이 꺼져 있으면 메뉴판이 안 보인다. 값은 기록하고, 판정은 사람이 H-66 ②③으로.
+$script:Checks['adb.screen'] = {
+    param($a)
+    if (-not (Need-Adb)) { return (Res 'skip' 'adb로 붙은 TV가 없음') }
+    $to = (Sh 'settings get system screen_off_timeout').Trim()
+    $stay = (Sh 'settings get global stay_on_while_plugged_in').Trim()
+    $lock = (Sh 'settings get secure lockscreen.disabled').Trim()
+    $pw = Sh 'dumpsys power'
+    $file = Ev 'tv-dumpsys-power.txt'; [IO.File]::WriteAllText($file, $pw, $Utf8)
+    $wake = if ($pw -match 'mWakefulness=(\S+)') { $Matches[1] } else { '?' }
+    # 안드로이드 11은 잠금 화면 끔이 secure 설정에 없을 수 있어, 지금 잠금 화면이 떠 있는지도 본다
+    $win = Sh 'dumpsys window policy'
+    $kg = if ($win -match '(mKeyguardShowing|isKeyguardShowing|mShowingLockscreen)=(true|false)') { $Matches[2] } else { '?' }
+    $ms = 0L; $min = '?'
+    if ([int64]::TryParse($to, [ref]$ms)) { $min = if ($ms -ge 2147483647 -or $ms -lt 0) { '안 꺼짐' } else { "$([math]::Round($ms / 60000, 1))분" } }
+    $d = "화면 꺼짐 $to ms($min), 전원 연결 중 켜 둠(stay_on_while_plugged_in) $stay, 잠금 화면 끔(lockscreen.disabled) $lock, 지금 $wake, 잠금 화면 떠 있음 $kg"
+    $v = @{ screenOffMs = $to; stayOn = $stay; lockDisabled = $lock; wakefulness = $wake }
+    if ($wake -ne '?' -and $wake -ne 'Awake') { return (Res 'fail' "$d — 지금 화면이 꺼져 있음(메뉴판이 안 보임)" $v @($file)) }
+    if ($kg -eq 'true') { return (Res 'fail' "$d — 잠금 화면이 메뉴판을 가림" $v @($file)) }
+    return (Res 'pass' $d $v @($file))
 }
 
 $script:Checks['adb.home'] = {
