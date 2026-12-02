@@ -1061,11 +1061,15 @@ $script:Checks['adb.screen'] = {
     $pw = Sh 'dumpsys power'
     $file = Ev 'tv-dumpsys-power.txt'; [IO.File]::WriteAllText($file, $pw, $Utf8)
     $wake = if ($pw -match 'mWakefulness=(\S+)') { $Matches[1] } else { '?' }
+    # 안드로이드 11은 잠금 화면 끔이 secure 설정에 없을 수 있어, 지금 잠금 화면이 떠 있는지도 본다
+    $win = Sh 'dumpsys window policy'
+    $kg = if ($win -match '(mKeyguardShowing|isKeyguardShowing|mShowingLockscreen)=(true|false)') { $Matches[2] } else { '?' }
     $ms = 0L; $min = '?'
     if ([int64]::TryParse($to, [ref]$ms)) { $min = if ($ms -ge 2147483647 -or $ms -lt 0) { '안 꺼짐' } else { "$([math]::Round($ms / 60000, 1))분" } }
-    $d = "화면 꺼짐 $to ms($min), 전원 연결 중 켜 둠(stay_on_while_plugged_in) $stay, 잠금 화면 끔(lockscreen.disabled) $lock, 지금 $wake"
+    $d = "화면 꺼짐 $to ms($min), 전원 연결 중 켜 둠(stay_on_while_plugged_in) $stay, 잠금 화면 끔(lockscreen.disabled) $lock, 지금 $wake, 잠금 화면 떠 있음 $kg"
     $v = @{ screenOffMs = $to; stayOn = $stay; lockDisabled = $lock; wakefulness = $wake }
     if ($wake -ne '?' -and $wake -ne 'Awake') { return (Res 'fail' "$d — 지금 화면이 꺼져 있음(메뉴판이 안 보임)" $v @($file)) }
+    if ($kg -eq 'true') { return (Res 'fail' "$d — 잠금 화면이 메뉴판을 가림" $v @($file)) }
     return (Res 'pass' $d $v @($file))
 }
 
