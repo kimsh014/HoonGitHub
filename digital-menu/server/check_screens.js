@@ -12,7 +12,7 @@ const { chromium } = require('playwright')
 const PUBLIC = path.join(__dirname, 'pb_public')
 const OUT = path.join(__dirname, process.argv.includes('legacy') ? 'shots-legacy' : 'shots')
 const SAVE = process.argv.includes('shots')
-const LEGACY = process.argv.includes('legacy') // 안드로이드 5~10 셋톱박스의 옛 WebView 흉내
+const LEGACY = process.argv.includes('legacy') // 업데이트 안 된 옛 WebView 흉내(안드로이드 11 보드 기본 WebView가 크롬 83이면 flex gap이 없다)
 // 테마: '' = 테마 없음(기본 모습). 테마마다 견본 매장 이름·브랜드 색을 list.json에서 가져와 그 테마답게 찍는다.
 const THEME_LIST = JSON.parse(fs.readFileSync(path.join(PUBLIC, 'themes', 'list.json'), 'utf8'))
 const ONLY = process.argv.slice(2).filter((a) => a !== 'shots' && a !== 'legacy')[0]

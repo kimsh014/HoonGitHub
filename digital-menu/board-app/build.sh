@@ -7,8 +7,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION_CODE=3
-VERSION_NAME=1.2
+VERSION_CODE=4
+VERSION_NAME=1.3
 
 SDK="${ANDROID_SDK:-$(cygpath -m "$LOCALAPPDATA")/Android/Sdk}"
 BT="$SDK/build-tools/36.0.0"
@@ -31,12 +31,12 @@ fi
 # 1. 리소스 컴파일·링크
 "$BT/aapt2" compile --dir "$SRC/res" -o "$OUT/res.zip"
 "$BT/aapt2" link -o "$OUT/unsigned.apk" -I "$JAR" --manifest "$SRC/AndroidManifest.xml" \
-  --min-sdk-version 21 --target-sdk-version 34 --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" "$OUT/res.zip"
+  --min-sdk-version 30 --target-sdk-version 34 --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" "$OUT/res.zip"
 
 # 2. 자바 컴파일 → dex
 "$JDK/bin/javac" --release 17 -encoding UTF-8 -Xlint:-options -cp "$JAR" -d "$OUT/classes" \
   $(find "$SRC/java" -name '*.java')
-"$JAVA" -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --release --min-api 21 --lib "$JAR" \
+"$JAVA" -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --release --min-api 30 --lib "$JAR" \
   --output "$OUT/dex" $(find "$OUT/classes" -name '*.class')
 
 # 3. APK에 classes.dex 넣기 → 정렬 → 서명

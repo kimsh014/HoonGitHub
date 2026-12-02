@@ -45,7 +45,7 @@ final class Updater {
     static long installedCode(Context c) {
         try {
             android.content.pm.PackageInfo pi = c.getPackageManager().getPackageInfo(c.getPackageName(), 0);
-            return Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
+            return pi.getLongVersionCode();
         } catch (PackageManager.NameNotFoundException e) {
             return 0;
         }
@@ -140,18 +140,9 @@ final class Updater {
         }
     }
 
-    /** 업데이트 설치가 허용됐는지. 안드로이드 8+ 는 앱별 '출처를 알 수 없는 앱' 허용을 본다.
-     *  그 아래는 시스템 전체 설정이 있지만, 꺼져 있어도 설치 확인 화면에서 막힐 뿐이라 시도는 한다. */
+    /** 업데이트 설치가 허용됐는지(앱별 '출처를 알 수 없는 앱' 허용). */
     static boolean canInstall(Context c) {
-        return Build.VERSION.SDK_INT < 26 || c.getPackageManager().canRequestPackageInstalls();
-    }
-
-    /** 설정 화면에 '업데이트 설치 허용' 버튼을 띄울지. 안드로이드 7 이하는 시스템 전체 '알 수 없는 출처'를 본다. */
-    @SuppressWarnings("deprecation")
-    static boolean installAllowed(Context c) {
-        if (Build.VERSION.SDK_INT >= 26) return c.getPackageManager().canRequestPackageInstalls();
-        return android.provider.Settings.Secure.getInt(c.getContentResolver(),
-                android.provider.Settings.Secure.INSTALL_NON_MARKET_APPS, 0) == 1;
+        return c.getPackageManager().canRequestPackageInstalls();
     }
 
     private static String hex(byte[] b) {

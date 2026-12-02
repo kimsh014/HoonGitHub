@@ -1007,20 +1007,19 @@ $script:Checks['adb.info'] = {
     $d = "$($props['ro.product.manufacturer']) $($props['ro.product.model']) / $($props['ro.board.platform']) / 안드로이드 $($props['ro.build.version.release']) (SDK $($props['ro.build.version.sdk'])) / $($props['wm.size']) / /data 빈 공간 $freeMB MB / 온도 $($props['temps'])도 / ro.adb.secure=$($props['ro.adb.secure'])"
     $fails = @(); $notes = @()
     $sdk = 0; [void][int]::TryParse($props['ro.build.version.sdk'], [ref]$sdk)
-    if ($sdk -lt 21) { $fails += '안드로이드 5(SDK 21) 미만: 메뉴판 앱이 설치되지 않음' }
-    # 메뉴판 화면을 그리는 내장 브라우저(WebView) 버전. 크롬 49 미만이면 legacy.js가 옛 방식으로 그린다(정상)
+    if ($sdk -lt 30) { $fails += '안드로이드 11(SDK 30) 미만: 메뉴판 앱이 설치되지 않음(지원 안 함)' }
+    # 메뉴판 화면을 그리는 내장 브라우저(WebView) 버전. 크롬 84 미만이면 flex gap이 없어 legacy.js가 옛 방식으로 그린다(정상)
     $wv = ''
     foreach ($pkg in @('com.google.android.webview', 'com.android.webview', 'com.android.chrome')) {
         if ((Sh "dumpsys package $pkg") -match 'versionName=(\S+)') { $wv = "$pkg $($Matches[1])"; break }
     }
     $props['webview'] = $wv
     $d += " / WebView $(if ($wv) { $wv } else { '알 수 없음' })"
-    if ($wv -match ' (\d+)\.' -and [int]$Matches[1] -lt 37) { $fails += "WebView 크롬 $($Matches[1]) (37 미만은 시험하지 않음)" }
-    elseif ($wv -match ' (\d+)\.' -and [int]$Matches[1] -lt 49) { $notes += "옛 WebView(크롬 $($Matches[1])): 옛 방식으로 그림. 화면을 눈으로 꼭 확인" }
+    if ($wv -match ' (\d+)\.' -and [int]$Matches[1] -lt 84) { $notes += "옛 WebView(크롬 $($Matches[1])): flex gap이 없어 옛 방식으로 그림. 화면을 눈으로 꼭 확인" }
     if ($null -ne $freeMB -and $freeMB -lt 1024) { $fails += '/data 빈 공간 1GB 미만' }
     if ($props['ro.adb.secure'] -ne '1') { $notes += '펌웨어 ADB 인증이 꺼져 있음(R-1, 보드 업체 요청 항목)' }
-    # 판매 기종 칩: CTF3568(rk3568), IOT-3288A(rk3288). 목록 밖이면 합격 시험(H-35)을 따로 해야 하는 기종이다
-    if ($props['ro.board.platform'] -notmatch 'rk3568|rk356x|rk3288') { $notes += "판매 기종(CTF3568 rk3568, IOT-3288A rk3288)이 아닌 칩($($props['ro.board.platform'])): H-35 합격 시험 필요" }
+    # 판매 기종 칩: CTF3568(rk3568). 목록 밖이면 합격 시험(H-35)을 따로 해야 하는 기종이다
+    if ($props['ro.board.platform'] -notmatch 'rk3568|rk356x') { $notes += "판매 기종(CTF3568 rk3568)이 아닌 칩($($props['ro.board.platform'])): H-35 합격 시험 필요" }
     if ($notes.Count) { $d += ' — 참고: ' + ($notes -join ', ') }
     if ($fails.Count) { return (Res 'fail' ("$d — " + ($fails -join ', ')) $props @($file)) }
     return (Res 'pass' $d $props @($file))
@@ -1037,8 +1036,6 @@ $script:Checks['adb.app'] = {
     $vn = if ($pkg -match 'versionName=(\S+)') { $Matches[1] } else { '' }
     $sdk = 0; [void][int]::TryParse((Sh 'getprop ro.build.version.sdk').Trim(), [ref]$sdk)
     $wss = $pkg -match 'android\.permission\.WRITE_SECURE_SETTINGS: granted=true'
-    # 안드로이드 5: 허용된 권한이 'grantedPermissions:' 아래 목록으로 나온다
-    if (-not $wss -and $sdk -lt 23) { $wss = $pkg -match 'grantedPermissions:[\s\S]*android\.permission\.WRITE_SECURE_SETTINGS' }
     $ops = @{}
     foreach ($op in @('SYSTEM_ALERT_WINDOW', 'REQUEST_INSTALL_PACKAGES', 'MANAGE_EXTERNAL_STORAGE')) {
         $ops[$op] = (Sh "appops get com.menuboard.player $op") -replace '\s+', ' '
@@ -1046,8 +1043,8 @@ $script:Checks['adb.app'] = {
     $d = "버전 $vn(코드 $vc), WRITE_SECURE_SETTINGS=$wss, " + (($ops.Keys | ForEach-Object { "$_ → $($ops[$_])" }) -join ', ')
     $fails = @()
     if (-not $wss) { $fails += 'WRITE_SECURE_SETTINGS 가 없음(A/S 연결 잠금이 안 됨)' }
-    # '다른 앱 위에 표시'는 안드로이드 10+ 에서만 부팅 자동 실행에 필요하다
-    if ($sdk -ge 29 -and $ops['SYSTEM_ALERT_WINDOW'] -notmatch 'allow') { $fails += '다른 앱 위에 표시가 허용되지 않음(부팅 때 안 뜰 수 있음)' }
+    # '다른 앱 위에 표시'가 있어야 부팅 때 자동 실행된다
+    if ($ops['SYSTEM_ALERT_WINDOW'] -notmatch 'allow') { $fails += '다른 앱 위에 표시가 허용되지 않음(부팅 때 안 뜰 수 있음)' }
     if ($fails.Count) { return (Res 'fail' ("$d — " + ($fails -join ', ')) $null @($file)) }
     return (Res 'pass' $d $null @($file))
 }

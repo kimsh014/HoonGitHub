@@ -7,14 +7,10 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
-import android.graphics.Canvas;
 import android.graphics.Color;
 import android.net.ConnectivityManager;
 import android.net.Network;
-import android.net.NetworkCapabilities;
-import android.net.NetworkRequest;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -110,12 +106,11 @@ public class MainActivity extends Activity {
         lastArchive = prefs.getLong("lastArchive", 0);
         if (lastArchive > System.currentTimeMillis()) lastArchive = 0;
         if (state == null) countStart();
-        Watchdog.schedule(this); // 안드로이드 5~7: 앱이 꺼지면 1분 안에 다시 띄운다
+        Watchdog.schedule(this); // 앱 프로세스가 꺼지면 1분 안에 다시 띄운다(B-30)
         archive = new File(getFilesDir(), "last.mht");
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        if (Build.VERSION.SDK_INT >= 28)
-            getWindow().getAttributes().layoutInDisplayCutoutMode =
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+        getWindow().getAttributes().layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
         root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
         setContentView(root);
@@ -171,9 +166,7 @@ public class MainActivity extends Activity {
             }
         };
         try {
-            if (Build.VERSION.SDK_INT >= 24) cm.registerDefaultNetworkCallback(netCallback);
-            else cm.registerNetworkCallback(new NetworkRequest.Builder() // 안드로이드 5~6: 인터넷 되는 망이 생기면
-                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), netCallback);
+            cm.registerDefaultNetworkCallback(netCallback);
         } catch (RuntimeException e) {
             netCallback = null;
             Log.w(TAG, "네트워크 알림 등록 실패, 주기 확인만 합니다", e);
@@ -213,23 +206,10 @@ public class MainActivity extends Activity {
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (!hasFocus) return;
-        if (Build.VERSION.SDK_INT >= 30) {
-            getWindow().setDecorFitsSystemWindows(false);
-            WindowInsetsController c = getWindow().getInsetsController();
-            c.hide(WindowInsets.Type.systemBars());
-            c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-        } else {
-            hideBarsLegacy();
-        }
-    }
-
-    /** 안드로이드 5~10: 예전 방식(몰입 모드)으로 상태·내비게이션 막대를 숨긴다. */
-    @SuppressWarnings("deprecation")
-    private void hideBarsLegacy() {
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN
-                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        getWindow().setDecorFitsSystemWindows(false);
+        WindowInsetsController c = getWindow().getInsetsController();
+        c.hide(WindowInsets.Type.systemBars());
+        c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
     }
 
     @Override
@@ -342,8 +322,7 @@ public class MainActivity extends Activity {
         web.setBackgroundColor(Color.BLACK);
         web.addJavascriptInterface(new Host(), "MenuBoardHost");
         web.setOnLongClickListener(v -> { openSettings(); return true; });     // 길게 누르기
-        if (Build.VERSION.SDK_INT >= 23)
-            web.setOnContextClickListener(v -> { openSettings(); return true; });  // 마우스 오른쪽 클릭(안드로이드 6+)
+        web.setOnContextClickListener(v -> { openSettings(); return true; });  // 마우스 오른쪽 클릭
         web.setWebViewClient(new WebViewClient() {
             @Override
             public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
@@ -353,15 +332,6 @@ public class MainActivity extends Activity {
                     Log.w(TAG, "페이지 로드 실패: " + e.getDescription());
                     showOffline();
                 }
-            }
-
-            // 안드로이드 5: 위 함수 대신 이 옛 함수가 불린다(페이지 자체 로드 실패만 온다)
-            @SuppressWarnings("deprecation")
-            @Override
-            public void onReceivedError(WebView v, int code, String description, String url) {
-                if (Build.VERSION.SDK_INT >= 23 || offline) return;
-                Log.w(TAG, "페이지 로드 실패: " + description);
-                showOffline();
             }
 
             @Override
@@ -598,7 +568,7 @@ public class MainActivity extends Activity {
                     + "if(!document.getElementById('mbDownCss')){var s=document.createElement('style');s.id='mbDownCss';"
                     + "s.textContent='#band,.calls .now-box,.calls .prev-box{visibility:hidden!important}';document.head.appendChild(s)}})()";
         }
-        if (Build.VERSION.SDK_INT >= 19) web.evaluateJavascript(js, null);
+        web.evaluateJavascript(js, null);
     }
 
     private void showMessage(String title, String detail) {
@@ -775,15 +745,6 @@ public class MainActivity extends Activity {
         View decor = getWindow().getDecorView();
         if (decor.getWidth() == 0) return;
         Bitmap bmp = Bitmap.createBitmap(decor.getWidth(), decor.getHeight(), Bitmap.Config.ARGB_8888);
-        if (Build.VERSION.SDK_INT < 26) { // 안드로이드 5~7: PixelCopy가 없어 화면을 비트맵에 직접 그린다
-            decor.draw(new Canvas(bmp));
-            new Thread(() -> {
-                boolean ok = Remote.uploadShot(this, server, bmp);
-                Log.i(TAG, "화면 캡처 " + (ok ? "올림" : "실패"));
-                bmp.recycle();
-            }).start();
-            return;
-        }
         HandlerThread t = new HandlerThread("shot");
         t.start();
         PixelCopy.request(getWindow(), bmp, result -> {
@@ -837,7 +798,7 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             File file = UsbConfig.find(this);
             if (file == null) {
-                // 안드로이드 6~10 은 권한이 없으면 폴더를 못 읽어 '파일 없음'과 구별이 안 된다. 그때만 안내한다(점검표 M-25)
+                // '모든 파일 접근' 권한이 없으면 폴더를 못 읽어 '파일 없음'과 구별이 안 된다. 그때만 안내한다(점검표 M-25)
                 if (mounted && !UsbConfig.canRead(this)) {
                     String why = "USB 파일을 읽을 권한이 없습니다. PC에서 install-board-app.bat 을 다시 실행하세요";
                     main.post(() -> { // 꽂을 때마다 알린다
@@ -921,10 +882,8 @@ public class MainActivity extends Activity {
         else if (resumed) start();
     }
 
-    /** Map.getOrDefault 는 안드로이드 7+ 전용이라 직접 쓴다. */
     private static String get(Map<String, String> m, String key, String fallback) {
-        String v = m.get(key);
-        return v != null ? v : fallback;
+        return m.getOrDefault(key, fallback);
     }
 
     /** 웹 화면이 window.MenuBoardHost.rendered() 로 부른다. */
