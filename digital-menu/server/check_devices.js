@@ -132,6 +132,24 @@ async function main() {
   const shotReq = await ok('캡처 요청', 'POST', `/api/menuboard/devices/${reg.id}/shot`, null, owner)
   // A/S 연결은 A/S 관리자(superuser)만 열고(최대 60분), 사장님 계정은 잠그기만 한다(점검표 R-1)
   const asAdmin = auth((await ok('A/S 관리자 로그인', 'POST', '/api/collections/_superusers/auth-with-password', { identity: 'admin@menu.test', password: 'password-1234' })).token)
+  // A/S 관리자 로그인은 주소 이름까지 POS기 자신이어야 함(R-16): 같은 와이파이 주소 이름·다른 Origin·프록시 머리글이면 403
+  const rawLogin = (headers) => new Promise((resolve, reject) => {
+    const data = JSON.stringify({ identity: 'admin@menu.test', password: 'password-1234' })
+    const req = require('http').request({ host: '127.0.0.1', port: 8093, path: '/api/collections/_superusers/auth-with-password', method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) }, headers) }, (res) => { res.resume(); resolve(res.statusCode) })
+    req.on('error', reject); req.end(data)
+  })
+  assert.strictEqual(await rawLogin({ Host: '192.168.0.10:8090' }), 403, '같은 와이파이 주소 이름으로 A/S 관리자 로그인')
+  assert.strictEqual(await rawLogin({ Origin: 'http://192.168.0.10:8090' }), 403, '다른 Origin으로 A/S 관리자 로그인')
+  assert.strictEqual(await rawLogin({ Host: 'pos.example.com', 'X-Forwarded-For': '127.0.0.1' }), 403, '프록시 머리글로 A/S 관리자 로그인')
+  assert.strictEqual(await rawLogin({}), 200, 'POS기에서 A/S 관리자 로그인')
+  // A/S 관리자 계정·사장님 비밀번호·컬렉션·서버 설정은 API로 못 바꿈(B-67)
+  await fails('A/S 관리자 하나 더 만들기', 403, 'POST', '/api/collections/_superusers/records', { email: 'x@evil.test', password: 'password-9999', passwordConfirm: 'password-9999' }, asAdmin)
+  const ownerRec = (await ok('내 계정', 'GET', '/api/collections/users/records', null, owner)).items[0]
+  await fails('A/S 관리자가 사장님 비밀번호 바꾸기', 403, 'PATCH', `/api/collections/users/records/${ownerRec.id}`, { password: 'password-9999', passwordConfirm: 'password-9999' }, asAdmin)
+  await fails('컬렉션 규칙 바꾸기', 403, 'PATCH', '/api/collections/items', { listRule: '' }, asAdmin)
+  await fails('서버 설정 바꾸기', 403, 'PATCH', '/api/settings', { meta: { appName: 'x' } }, asAdmin)
+  assert.strictEqual((await ok('관리자 계정 수', 'GET', '/api/menuboard/admins', null, owner)).count, 1)
   // A/S 관리자 로그인은 연장되지 않고(B-65), 대리 로그인도 안 됨
   await fails('A/S 관리자 로그인 연장', 403, 'POST', '/api/collections/_superusers/auth-refresh', null, asAdmin)
   await fails('대리 로그인', 403, 'POST', `/api/collections/users/impersonate/${(await ok('내 계정', 'GET', '/api/collections/users/records', null, owner)).items[0].id}`, { duration: 99999 }, asAdmin)
