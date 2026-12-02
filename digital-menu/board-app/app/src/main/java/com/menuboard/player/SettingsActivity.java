@@ -81,7 +81,7 @@ public class SettingsActivity extends Activity {
             else finish();
         });
         button(l, "같은 망에서 서버 자동 찾기", v -> find());
-        button(l, "업데이트 확인·설치", v -> update());
+        button(l, "업데이트 확인·설치 (영업이 끝난 뒤에 누르세요)", v -> update());
         status = text(l, "", 18);
         String usb = prefs.getString("usbResult", "");
         String adb = Remote.canAdb(this) ? (Boolean.TRUE.equals(Remote.adbOn(this)) ? "열림" : "잠금") : "권한 없음(설치 bat 필요)";
@@ -118,6 +118,11 @@ public class SettingsActivity extends Activity {
         overlay.setVisibility(Settings.canDrawOverlays(this) ? View.GONE : View.VISIBLE);
         unknown.setVisibility(Updater.canInstall(this) ? View.GONE : View.VISIBLE);
         files.setVisibility(UsbConfig.canRead(this) ? View.GONE : View.VISIBLE);
+        String last = prefs.getString("updateResult", null); // 지난 업데이트가 확인 없이 취소됐을 때(B-72)
+        if (last != null && status.getText().length() == 0) {
+            status.setText(last);
+            prefs.edit().remove("updateResult").apply();
+        }
         String up = prefs.getString("updateName", null);
         if (up != null && status.getText().length() == 0) status.setText("새 버전이 있습니다: " + up);
     }
@@ -161,6 +166,10 @@ public class SettingsActivity extends Activity {
     }
 
     private void update() {
+        if (busy) { // 받는 중에 다시 누르면 같은 파일에 두 번 받게 된다(M-70)
+            toast("업데이트를 받는 중입니다. 다시 누르지 마세요");
+            return;
+        }
         String s = prefs.getString("server", null);
         if (s == null) {
             toast("서버 주소를 먼저 저장하세요");
@@ -174,9 +183,9 @@ public class SettingsActivity extends Activity {
             if (info == null) msg = "서버에 올라온 업데이트가 없습니다";
             else if (info.code <= Updater.installedCode(this)) msg = "최신 버전입니다 (" + Updater.installedName(this) + ")";
             else {
-                runOnUiThread(() -> status.setText(info.name + " 받는 중…"));
+                runOnUiThread(() -> status.setText(info.name + " 받는 중… 다시 누르지 마세요"));
                 String err = Updater.downloadAndInstall(this, s, info);
-                msg = err != null ? err : info.name + " 설치를 시작했습니다. 화면에 뜨는 '설치'를 눌러 주세요";
+                msg = err != null ? err : info.name + " 설치를 시작했습니다. 화면에 뜨는 '설치'를 3분 안에 눌러 주세요(안 누르면 취소됩니다)";
             }
             runOnUiThread(() -> {
                 busy = false;

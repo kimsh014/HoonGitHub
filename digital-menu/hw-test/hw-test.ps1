@@ -1069,6 +1069,7 @@ $script:Checks['adb.screen'] = {
     $d = "화면 꺼짐 $to ms($min), 전원 연결 중 켜 둠(stay_on_while_plugged_in) $stay, 잠금 화면 끔(lockscreen.disabled) $lock, 지금 $wake, 잠금 화면 떠 있음 $kg"
     $v = @{ screenOffMs = $to; stayOn = $stay; lockDisabled = $lock; wakefulness = $wake }
     if ($wake -ne '?' -and $wake -ne 'Awake') { return (Res 'fail' "$d — 지금 화면이 꺼져 있음(메뉴판이 안 보임)" $v @($file)) }
+    if ($stay -ne '7') { return (Res 'fail' "$d — 전원 연결 중 화면 항상 켬이 아님(stay_on_while_plugged_in=$stay, 설치 bat을 다시 돌리거나 앱을 한 번 켜면 7로 맞춤, B-71)" $v @($file)) }
     if ($kg -eq 'true') { return (Res 'fail' "$d — 잠금 화면이 메뉴판을 가림" $v @($file)) }
     return (Res 'pass' $d $v @($file))
 }

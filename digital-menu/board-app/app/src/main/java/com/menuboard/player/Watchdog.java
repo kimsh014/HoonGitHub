@@ -15,6 +15,7 @@ import java.util.List;
  * 감시: 화면 엔진(WebView)만 죽으면 MainActivity.onRenderProcessGone 이 화면을 새로 만들지만, 메모리 부족 등으로
  * 메뉴판 앱 프로세스 자체가 꺼지면 홈 앱이 아닌 보드(구글 TV 등)에서는 아무도 다시 띄우지 않는다.
  * 그래서 1분마다 깨어나서 메뉴판 프로세스가 없으면 메뉴판을 다시 띄운다(점검표 B-30).
+ * 기기가 잠들어도 깨워서 확인하고(_WAKEUP, B-71), 다시 띄운 메뉴판은 스스로 화면을 켠다(MainActivity).
  * 백그라운드에서 화면을 띄우므로 '다른 앱 위에 표시' 허용이 있어야 한다(설치 bat이 허용).
  *
  * 감시는 따로 떨어진 ":watch" 프로세스에서 돈다(매니페스트). 메뉴판 프로세스가 1분 안에 두 번 죽으면
@@ -30,7 +31,7 @@ public class Watchdog extends BroadcastReceiver {
         AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
         if (am == null) return;
         PendingIntent pi = PendingIntent.getBroadcast(c, 0, new Intent(c, Watchdog.class), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        am.setInexactRepeating(AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + EVERY_MS, EVERY_MS, pi);
+        am.setInexactRepeating(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + EVERY_MS, EVERY_MS, pi);
     }
 
     @Override

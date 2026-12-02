@@ -109,6 +109,10 @@ public class MainActivity extends Activity {
         Watchdog.schedule(this); // 앱 프로세스가 꺼지면 1분 안에 다시 띄운다(B-30)
         archive = new File(getFilesDir(), "last.mht");
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        // 감시가 다시 띄웠을 때 화면이 꺼져 있거나 잠금 화면이면 켜고 그 위에 뜬다(B-71)
+        setTurnScreenOn(true);
+        setShowWhenLocked(true);
+        Remote.keepScreenOn(this);
         getWindow().getAttributes().layoutInDisplayCutoutMode =
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
         root = new FrameLayout(this);
