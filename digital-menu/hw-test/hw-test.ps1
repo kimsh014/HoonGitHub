@@ -716,32 +716,43 @@ $script:Checks['win.folderAcl'] = {
 $script:Checks['win.asPwFile'] = {
     param($a)
     if (-not $script:IsWindows) { return (Res 'skip' 'Windows가 아님') }
+    if (-not (Server-IsLocal)) { return (Res 'skip' 'POS기에서만 판정(다른 PC에서는 그 PC의 폴더를 보게 됨)') }
+    if (-not (Test-Path -LiteralPath (Join-Path $ServerDir 'pocketbase.exe'))) { return (Res 'fail' "서버 폴더가 아님(pocketbase.exe 없음): $ServerDir — -ServerDir 로 실제 설치 폴더를 알려 주세요") }
     $f = Join-Path $ServerDir 'AS-관리자-비밀번호.txt'
     if (-not (Test-Path -LiteralPath $f)) { return (Res 'pass' "비밀번호 파일 없음($f)") }
     $broad = @('S-1-5-32-545', 'S-1-5-11', 'S-1-1-0', 'S-1-5-4')   # Users, Authenticated Users, Everyone, Interactive
     $read = [Security.AccessControl.FileSystemRights]'ReadData'
     $bad = @()
-    foreach ($ace in (Get-Acl -LiteralPath $f).Access) {
+    try { $acl = Get-Acl -LiteralPath $f -ErrorAction Stop } catch { return (Res 'fail' "비밀번호 파일이 남아 있음(권한은 못 읽음: 관리자 권한으로 돌리세요). A/S 기록에 옮겼는지 확인한 뒤 지우세요") }
+    foreach ($ace in $acl.Access) {
         $sid = ''
         try { $sid = $ace.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value } catch { $sid = [string]$ace.IdentityReference }
         if ($broad -contains $sid -and $ace.AccessControlType -eq 'Allow' -and (($ace.FileSystemRights -band $read) -ne 0)) { $bad += "$($ace.IdentityReference) $($ace.FileSystemRights)" }
     }
     $age = [math]::Round(((Get-Date) - (Get-Item -LiteralPath $f).LastWriteTime).TotalHours, 1)
     if ($bad.Count) { return (Res 'fail' ("비밀번호 파일이 남아 있고 일반 사용자가 읽을 수 있음: " + ($bad -join '; '))) }
-    return (Res 'fail' "비밀번호 파일이 남아 있음($age 시간 전, 관리자·SYSTEM만 읽기). A/S 기록에 옮겼으면 지우세요")
+    return (Res 'fail' "비밀번호 파일이 남아 있음($age 시간 전, 관리자·SYSTEM만 읽기). A/S 기록에 옮겼는지 확인한 뒤 지우세요")
 }
 
 # 원격 지원 등으로 8090이 바깥으로 중계되는지: Windows 포트 중계(netsh portproxy) 설정(점검표 R-16).
+# 8090에서 받는 중계는 서버 포트를 차지해 서버가 안 켜질 수도 있다(B-2).
 $script:Checks['win.portproxy'] = {
     param($a)
     if (-not $script:IsWindows) { return (Res 'skip' 'Windows가 아님') }
+    if (-not (Server-IsLocal)) { return (Res 'skip' 'POS기에서만 판정(다른 PC에서는 그 PC 설정을 보게 됨)') }
     $o = Native "$env:SystemRoot\System32\netsh.exe" @('interface', 'portproxy', 'show', 'all')
-    $copy = Ev 'netsh-portproxy.txt'; [IO.File]::WriteAllText($copy, $o.out, $Utf8)
-    $rows = @(([string]$o.out) -split "`r?`n" | Where-Object { $_ -match '^\s*[\d\.\*:a-fA-F]+\s+\d+\s+\S+\s+\d+\s*$' })
+    $copy = Ev 'netsh-portproxy.txt'; [IO.File]::WriteAllText($copy, [string]$o.out, $Utf8)
+    if ($o.code -ne 0) { return (Res 'skip' "포트 중계 설정을 못 읽음(netsh 종료 코드 $($o.code)): 사람이 netsh interface portproxy show all 로 확인" $null @($copy)) }
+    # 줄 모양: 받는주소 받는포트 보낼주소 보낼포트 (주소는 IP·*·이름 모두)
+    $rows = @(([string]$o.out) -split "`r?`n" | Where-Object { $_ -match '^\s*\S+\s+\d+\s+\S+\s+\d+\s*$' })
     if (-not $rows.Count) { return (Res 'pass' 'Windows 포트 중계 설정 없음' $null @($copy)) }
-    $hit = @($rows | Where-Object { $_ -match '\s8090\s*$' -or $_ -match '\s8090\s' })
-    if ($hit.Count) { return (Res 'fail' ('8090으로 이어지는 포트 중계: ' + (($hit | ForEach-Object { $_.Trim() }) -join '; ')) $null @($copy)) }
-    return (Res 'pass' ('포트 중계가 있지만 8090은 아님: ' + (($rows | ForEach-Object { $_.Trim() }) -join '; ')) $null @($copy))
+    $listen = @($rows | Where-Object { $_ -match '^\s*\S+\s+8090\s' })
+    $toSrv = @($rows | Where-Object { $_ -match '\s8090\s*$' })
+    $fails = @()
+    if ($listen.Count) { $fails += '서버 포트 8090을 다른 중계가 차지함(서버가 안 켜질 수 있음): ' + (($listen | ForEach-Object { $_.Trim() }) -join '; ') }
+    if ($toSrv.Count) { $fails += '다른 포트에서 8090으로 이어지는 중계(서버가 밖으로 드러날 수 있음): ' + (($toSrv | ForEach-Object { $_.Trim() }) -join '; ') }
+    if ($fails.Count) { return (Res 'fail' ($fails -join ' / ') $null @($copy)) }
+    return (Res 'pass' ('포트 중계가 있지만 8090과 상관없음: ' + (($rows | ForEach-Object { $_.Trim() }) -join '; ')) $null @($copy))
 }
 
 $script:Checks['win.clock'] = {
