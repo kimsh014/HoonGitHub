@@ -65,12 +65,22 @@ rem 부팅 때 자동 실행(다른 앱 위에 표시)과 매장 서버에서 �
 rem 리모컨만 있는 TV는 이 설정 화면이 숨겨져 있는 경우가 많아 여기서 해 둔다.
 echo [2/6] 부팅 때 자동 실행 허용
 call :step "부팅 때 자동 실행(다른 앱 위에 표시)" fail shell appops set com.menuboard.player SYSTEM_ALERT_WINDOW allow
+rem 화면 꺼짐·잠금 화면(B-71): 앱이 꺼졌거나 설정·설치 창이 떠 있는 동안 화면이 꺼지면 감시가 메뉴판을 다시 띄워도 검은 화면이 된다
+call :step "전원 연결 중 화면 항상 켬" fail shell settings put global stay_on_while_plugged_in 7
+call :step "화면 꺼짐 시간 최대" warn shell settings put system screen_off_timeout 2147483647
+call :step "잠금 화면 끄기" warn shell locksettings set-disabled true
 rem 업데이트 설치: 앱별 '출처를 알 수 없는 앱' 허용
 echo [3/6] 업데이트 설치 허용
 call :step "매장 서버에서 받은 업데이트 설치" warn shell appops set com.menuboard.player REQUEST_INSTALL_PACKAGES allow
 rem USB 메모리의 설정 파일(menuboard.txt) 읽기: 모든 파일 접근
 echo [4/6] USB 설정 파일 읽기 허용
-call :step "USB 설정 파일 읽기(모든 파일 접근)" warn shell appops set com.menuboard.player MANAGE_EXTERNAL_STORAGE allow
+rem 천장에 단 뒤에는 고치기 어려워(B-70) 꼭 필요한 항목으로 보고, 실제로 허용됐는지 다시 읽어 확인한다
+call :step "USB 설정 파일 읽기(모든 파일 접근)" fail shell appops set com.menuboard.player MANAGE_EXTERNAL_STORAGE allow
+"%ADB%" shell appops get com.menuboard.player MANAGE_EXTERNAL_STORAGE 2>&1 | findstr /i "allow" >nul
+if errorlevel 1 (
+  echo   [실패] USB 설정 파일 읽기 권한이 실제로 허용되지 않았습니다. 천장에 단 뒤 USB 메모리로 서버 주소를 고칠 수 없습니다.
+  set /a FAILS+=1
+)
 rem A/S 연결 잠금: 앱이 ADB를 평소 꺼 두고, 관리 화면(TV 관리)이나 USB 설정 파일로 연 시간에만 켠다.
 rem 주의: 이 줄 다음부터는 관리 화면에서 'A/S 연결 열기'를 해야 이 PC에서 adb로 붙을 수 있다.
 rem 앞에서 꼭 필요한 항목이 실패했으면 잠금과 켜기를 하지 않는다(B-46). 잠그면 다시 실행해도 adb가 붙지 않는다.
@@ -87,8 +97,15 @@ if "!WSS!"=="0" (
   set /a FAILS+=1
   goto result_failed
 )
-rem 홈 앱 지정(구글 TV 등은 실패해도 괜찮다. 부팅 수신기로 뜬다).
+rem 홈 앱 지정. 구글 TV 등은 안 될 수 있다(부팅 수신기로 뜬다). 안 됐으면 숨기지 않고 [주의]로 알린다(B-15·B-30):
+rem 홈 앱이 아니면 '강제 종료'된 앱은 감시도 멈춰, 다시 켜도 부팅 수신기만 믿게 된다.
 "%ADB%" shell cmd package set-home-activity com.menuboard.player/.MainActivity >nul 2>nul
+"%ADB%" shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME 2>&1 | findstr /c:"com.menuboard.player/" >nul
+if errorlevel 1 (
+  echo   [주의] 메뉴판을 홈 앱으로 지정하지 못했습니다. 전원을 뽑았다 꽂아 원래 홈 화면 없이 메뉴판이 뜨는지 꼭 보세요.
+  echo          안 뜨면 리모컨 홈 버튼 → 메뉴판 → '항상'을 누르세요.
+  set /a WARNS+=1
+)
 echo [6/6] 메뉴판 켜기
 call :step "메뉴판 켜기" fail shell am start -n com.menuboard.player/.MainActivity
 

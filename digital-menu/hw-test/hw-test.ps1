@@ -1045,6 +1045,13 @@ $script:Checks['adb.app'] = {
     if (-not $wss) { $fails += 'WRITE_SECURE_SETTINGS 가 없음(A/S 연결 잠금이 안 됨)' }
     # '다른 앱 위에 표시'가 있어야 부팅 때 자동 실행된다
     if ($ops['SYSTEM_ALERT_WINDOW'] -notmatch 'allow') { $fails += '다른 앱 위에 표시가 허용되지 않음(부팅 때 안 뜰 수 있음)' }
+    # 천장에 단 뒤 USB 메모리로 고칠 수 있어야 한다(B-70)
+    if ($ops['MANAGE_EXTERNAL_STORAGE'] -notmatch 'allow') { $fails += 'USB 설정 파일 읽기(모든 파일 접근)가 허용되지 않음(B-70)' }
+    # 화면 꺼짐(B-71): 전원 연결 중 항상 켬(7)이어야 앱이 꺼지거나 설정 창이 떠 있어도 화면이 검게 되지 않는다
+    $stay = (Sh 'settings get global stay_on_while_plugged_in').Trim()
+    $sot = (Sh 'settings get system screen_off_timeout').Trim()
+    $d += ", stay_on_while_plugged_in=$stay, screen_off_timeout=$sot"
+    if ($stay -ne '7') { $fails += "전원 연결 중 화면 항상 켬이 아님(stay_on_while_plugged_in=$stay, B-71)" }
     if ($fails.Count) { return (Res 'fail' ("$d — " + ($fails -join ', ')) $null @($file)) }
     return (Res 'pass' $d $null @($file))
 }

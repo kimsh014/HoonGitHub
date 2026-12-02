@@ -118,6 +118,11 @@ public class SettingsActivity extends Activity {
         overlay.setVisibility(Settings.canDrawOverlays(this) ? View.GONE : View.VISIBLE);
         unknown.setVisibility(Updater.canInstall(this) ? View.GONE : View.VISIBLE);
         files.setVisibility(UsbConfig.canRead(this) ? View.GONE : View.VISIBLE);
+        String last = prefs.getString("updateResult", null); // 지난 업데이트가 확인 없이 취소됐을 때(B-72)
+        if (last != null && status.getText().length() == 0) {
+            status.setText(last);
+            prefs.edit().remove("updateResult").apply();
+        }
         String up = prefs.getString("updateName", null);
         if (up != null && status.getText().length() == 0) status.setText("새 버전이 있습니다: " + up);
     }

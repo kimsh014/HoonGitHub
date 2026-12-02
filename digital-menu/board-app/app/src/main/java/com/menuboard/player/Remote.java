@@ -275,6 +275,19 @@ final class Remote {
         }
     }
 
+    /** 전원이 들어와 있는 동안 화면이 꺼지지 않게 한다(B-71). 설정 화면·설치 창이 떠 있거나 앱이 꺼져 있어도 TV가 검게 되지 않게.
+     *  설치 bat이 준 WRITE_SECURE_SETTINGS 로 Global 설정을 쓴다. 권한이 없으면 아무것도 안 한다. */
+    static void keepScreenOn(Context c) {
+        if (!canAdb(c)) return;
+        try {
+            // 7 = 어댑터(1) | USB(2) | 무선 충전(4)
+            if (Settings.Global.getInt(c.getContentResolver(), Settings.Global.STAY_ON_WHILE_PLUGGED_IN, 0) != 7)
+                Settings.Global.putInt(c.getContentResolver(), Settings.Global.STAY_ON_WHILE_PLUGGED_IN, 7);
+        } catch (SecurityException e) {
+            Log.w(TAG, "화면 켜 두기 설정 실패", e);
+        }
+    }
+
     /** ADB를 켜거나 끈다. 권한이 없으면 아무것도 안 한다. */
     static void setAdb(Context c, boolean on) {
         if (!canAdb(c)) return;
