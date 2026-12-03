@@ -410,7 +410,7 @@
   }
 
   // ── TV 목록 ──
-  // 이 매장에 붙은 TV [{ id, name, screen, lastSeen }]. lastSeen은 TV가 마지막으로 보고한 시각(유닉스 초, 서버 시계), 0이면 아직 없음. screen은 TV가 알려 온 지금 화면 번호,
+  // 이 매장에 붙은 TV [{ id, name, screen, lastSeen, screenOff }]. screenOff는 TV 화면이 꺼지며 보낸 마지막 보고였는지(리모컨 전원으로 끔, B-73). lastSeen은 TV가 마지막으로 보고한 시각(유닉스 초, 서버 시계), 0이면 아직 없음. screen은 TV가 알려 온 지금 화면 번호,
   // 아직 알려 오지 않았으면 관리 화면에서 정한 번호, 둘 다 없으면 null. 로그인한 매장 계정만 읽을 수 있다.
   function listDevices(storeId) {
     return list('devices', "store='" + storeId + "'", 'name').then(function (rows) {
@@ -420,7 +420,7 @@
         var pending = (d.rev || 0) > (r.rev || 0)
         var screen = (pending && want.screen) || r.screen || want.screen || null
         var rotation = want.rotation != null && (d.rev || 0) > (r.rev || 0) ? want.rotation : (r.rotation != null ? r.rotation : (want.rotation || 0))
-        return { id: d.id, name: d.name || '', screen: screen, rotation: +rotation || 0, lastSeen: d.last_seen || 0 }
+        return { id: d.id, name: d.name || '', screen: screen, rotation: +rotation || 0, lastSeen: d.last_seen || 0, screenOff: r.screenOff === true }
       })
     })
   }

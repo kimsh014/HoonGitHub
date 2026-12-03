@@ -61,7 +61,8 @@ public class MainActivity extends Activity {
     private FrameLayout root;
     private WebView web;
     private View dim;        // 밝기: 화면 위에 덮는 검은 막. HDMI TV는 앱이 백라이트를 못 바꾸므로 이 방법을 쓴다
-    private BroadcastReceiver usbReceiver;
+    private BroadcastReceiver usbReceiver, screenReceiver;
+    private String loadedUrl; // 지금 띄운 실제 화면 주소(M-73: 같으면 홈 키에 다시 불러오지 않는다)
     private boolean reporting;
     private long lastArchive;
     private boolean offline; // 저장 화면 또는 "연결하는 중" 안내를 띄운 상태
@@ -89,7 +90,7 @@ public class MainActivity extends Activity {
         prefs.edit().putLong("lastArchive", lastArchive).commit(); // 앱이 다시 떠도 10분 제한을 지킨다(B-38)
         // 깜빡이는 번호(.flash)를 떼고 찍는다. 저장 직전에 부른 번호가 정전 뒤 저장 화면에서 새 번호처럼 깜빡이지 않게(B-56)
         web.evaluateJavascript("(function(){var a=document.querySelectorAll('.flash');for(var i=0;i<a.length;i++)"
-                + "a[i].className=a[i].className.replace(/\\bflash\\b/,'')})()", ignored -> {
+                + "a[i].className=a[i].className.replace(/\\bflash\\b/,'');var n=document.getElementById('mbNotice');if(n)n.parentNode.removeChild(n)})()", ignored -> {
             if (web == null) return;
             web.saveWebArchive(tmp.getPath(), false, path -> {
                 if (path != null && tmp.renameTo(archive)) Log.i(TAG, "마지막 화면 저장: " + archive);
@@ -109,8 +110,9 @@ public class MainActivity extends Activity {
         Watchdog.schedule(this); // 앱 프로세스가 꺼지면 1분 안에 다시 띄운다(B-30)
         archive = new File(getFilesDir(), "last.mht");
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        // 감시가 다시 띄웠을 때 화면이 꺼져 있거나 잠금 화면이면 켜고 그 위에 뜬다(B-71)
-        setTurnScreenOn(true);
+        // 감시가 다시 띄웠을 때 화면이 꺼져 있거나 잠금 화면이면 켜고 그 위에 뜬다(B-71).
+        // 단, 사람이 리모컨 전원으로 꺼 둔 TV는 켜지 않는다(B-74: 밤에 앱이 다시 떠도 TV가 저절로 켜지지 않게)
+        setTurnScreenOn(!prefs.getBoolean("remoteOff", false));
         setShowWhenLocked(true);
         Remote.keepScreenOn(this);
         getWindow().getAttributes().layoutInDisplayCutoutMode =
@@ -128,6 +130,7 @@ public class MainActivity extends Activity {
         createWebView();
         registerNetwork();
         registerUsb();
+        registerScreen();
         enforceAdb();
     }
 
@@ -191,6 +194,7 @@ public class MainActivity extends Activity {
         resumed = true;
         applyLook();
         start();
+        showNotice();
         main.removeCallbacks(report);
         main.postDelayed(report, 3000);
         main.postDelayed(checkUsb, 1000);
@@ -250,6 +254,7 @@ public class MainActivity extends Activity {
         main.removeCallbacksAndMessages(null);
         if (netCallback != null) ((ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE)).unregisterNetworkCallback(netCallback);
         if (usbReceiver != null) unregisterReceiver(usbReceiver);
+        if (screenReceiver != null) unregisterReceiver(screenReceiver);
         if (web != null) web.destroy();
         super.onDestroy();
     }
@@ -371,7 +376,9 @@ public class MainActivity extends Activity {
             findFirstServer();
             return;
         }
-        live = false; // 설정이 바뀌었을 수 있으니 실제 화면을 새로 불러온다
+        // 설정이 바뀌었으면 실제 화면을 새로 불러온다. 같으면(홈 키, 설정 화면에서 그냥 돌아옴) 지금 화면을 그대로 두고
+        // 서버만 확인한다: 4K 화면을 다시 불러오다 서버 확인이 한 번 실패하면 저장 화면으로 떨어지기 때문(M-73)
+        if (!live || lost || !liveUrl().equals(loadedUrl)) live = false;
         checkServer();
     }
 
@@ -431,7 +438,8 @@ public class MainActivity extends Activity {
                 offline = false;
                 live = true;
                 lost = false;
-                web.loadUrl(liveUrl());
+                loadedUrl = liveUrl();
+                web.loadUrl(loadedUrl);
             }
             maybeCheckUpdate(server);
             learnStoreId(server);
@@ -666,7 +674,11 @@ public class MainActivity extends Activity {
                     .put("usb", prefs.getString("usbResult", "")).put("note", prefs.getString("note", ""))
                     .put("width", root.getWidth()).put("height", root.getHeight())
                     .put("starts", startsToday()).put("startedAt", prefs.getLong("startedAt", 0))
-                    .put("upSeconds", (android.os.SystemClock.elapsedRealtime() - startedElapsed) / 1000);
+                    .put("upSeconds", (android.os.SystemClock.elapsedRealtime() - startedElapsed) / 1000)
+                    .put("screenOff", prefs.getBoolean("screenOff", false))
+                    .put("remoteOff", prefs.getBoolean("remoteOff", false))
+                    .put("update", prefs.getString("lastUpdateResult", ""))
+                    .put("newVersion", prefs.getString("updateName", ""));
         } catch (Exception ignored) {
             // put 은 숫자가 NaN 일 때만 실패한다
         }
@@ -780,6 +792,57 @@ public class MainActivity extends Activity {
     // ── USB 설정 파일 (현장 비상용) ──
 
     @SuppressWarnings("deprecation")
+    // ── 리모컨 전원으로 끈 TV (B-73, B-74) ──
+    // 화면이 꺼지면 바로 한 번 보고해, 수정 화면이 "끊김(플러그를 뽑으세요)" 대신 "꺼 둠(리모컨)"으로 보이게 한다.
+    // '전원 연결 중 화면 항상 켬'(설치 bat, B-71)이 켜져 있으면 화면 꺼짐 시간이 없으니 꺼졌다면 사람이 끈 것이다.
+    // 그때만 기억해 두고(remoteOff), 그동안 감시가 앱을 다시 띄워도 화면을 켜지 않는다. 화면이 켜지거나 재부팅하면 지운다.
+    private void registerScreen() {
+        screenReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context c, Intent i) {
+                boolean off = Intent.ACTION_SCREEN_OFF.equals(i.getAction());
+                boolean byRemote = off && android.provider.Settings.Global.getInt(getContentResolver(),
+                        android.provider.Settings.Global.STAY_ON_WHILE_PLUGGED_IN, 0) != 0;
+                prefs.edit().putBoolean("screenOff", off).putBoolean("remoteOff", byRemote).commit();
+                setTurnScreenOn(!byRemote);
+                if (off) reportNow();
+            }
+        };
+        IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_OFF);
+        f.addAction(Intent.ACTION_SCREEN_ON);
+        registerReceiver(screenReceiver, f);
+    }
+
+    /** 화면이 꺼질 때 한 번만 보고한다. 받은 할 일은 처리하지 않는다(다시 켜지면 평소 보고가 처리). */
+    private void reportNow() {
+        String server = server();
+        if (server == null) return;
+        JSONObject reported = reported();
+        new Thread(() -> Remote.report(this, server, reported)).start();
+    }
+
+    // ── 메뉴판 위 큰 안내 (M-72) ──
+    // 업데이트가 취소·실패하면 직원이 TV를 보고 알 수 있게 메뉴판 가운데에 10초 동안 크게 띄운다. 웹 화면 안에 넣어 TV 방향을 따른다.
+    private static final long NOTICE_MS = 10_000;
+    private final Runnable hideNotice = () -> {
+        if (web != null) web.evaluateJavascript("(function(){var n=document.getElementById('mbNotice');if(n)n.parentNode.removeChild(n)})()", null);
+    };
+
+    private void showNotice() {
+        String text = prefs.getString("boardNotice", null);
+        if (text == null) return;
+        prefs.edit().remove("boardNotice").apply();
+        String safe = text.replace("\\", "\\\\").replace("'", "\\'").replace("\n", " ");
+        String js = "(function(){if(!document.body)return;var n=document.getElementById('mbNotice');if(!n){n=document.createElement('div');n.id='mbNotice';"
+                + "n.style.cssText='position:fixed;left:10vw;right:10vw;top:35vh;z-index:2147483647;background:rgba(0,0,0,.9);color:#fff;"
+                + "font:bold 4.5vmin sans-serif;text-align:center;padding:1em;border:.3vmin solid #fc0;border-radius:.4em';document.body.appendChild(n)}"
+                + "n.textContent='" + safe + "'})()";
+        // 화면을 새로 불러오는 중이면 안내가 사라지므로 10초 동안 몇 번 다시 넣는다
+        main.removeCallbacks(hideNotice);
+        for (long t = 0; t < NOTICE_MS; t += 2500) main.postDelayed(() -> { if (web != null) web.evaluateJavascript(js, null); }, t);
+        main.postDelayed(hideNotice, NOTICE_MS);
+    }
+
     private void registerUsb() {
         usbReceiver = new BroadcastReceiver() {
             @Override

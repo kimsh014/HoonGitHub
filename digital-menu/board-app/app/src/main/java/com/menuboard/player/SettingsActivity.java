@@ -127,6 +127,13 @@ public class SettingsActivity extends Activity {
         if (up != null && status.getText().length() == 0) status.setText("새 버전이 있습니다: " + up);
     }
 
+    @Override
+    protected void onDestroy() {
+        // 받는 중에 설정 화면이 닫히면(뒤로·홈 키) 받기를 멈춘다. 안 그러면 나중에 영업 중 메뉴판 위에 확인 창이 뜬다(B-72)
+        if (busy) Updater.stop = true;
+        super.onDestroy();
+    }
+
     private void find() {
         status.setText("같은 망에서 메뉴판 서버를 찾는 중… (최대 30초)");
         new Thread(() -> {
@@ -177,6 +184,7 @@ public class SettingsActivity extends Activity {
         }
         status.setText("업데이트 확인 중…");
         busy = true;
+        Updater.stop = false;
         new Thread(() -> {
             Updater.Info info = Updater.check(this, s);
             String msg;
@@ -185,6 +193,7 @@ public class SettingsActivity extends Activity {
             else {
                 runOnUiThread(() -> status.setText(info.name + " 받는 중… 다시 누르지 마세요"));
                 String err = Updater.downloadAndInstall(this, s, info);
+                if (err != null) prefs.edit().putString("lastUpdateResult", err).apply(); // TV 관리 카드에도(M-72)
                 msg = err != null ? err : info.name + " 설치를 시작했습니다. 화면에 뜨는 '설치'를 3분 안에 눌러 주세요(안 누르면 취소됩니다)";
             }
             runOnUiThread(() -> {

@@ -7,8 +7,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION_CODE=5
-VERSION_NAME=1.4
+VERSION_CODE=7
+VERSION_NAME=1.5
 
 SDK="${ANDROID_SDK:-$(cygpath -m "$LOCALAPPDATA")/Android/Sdk}"
 BT="$SDK/build-tools/36.0.0"

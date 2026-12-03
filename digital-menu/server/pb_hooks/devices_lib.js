@@ -82,6 +82,10 @@ function cleanReported(r) {
     starts: int(r.starts, 0, 1e6),                         // 오늘(TV 시계 기준) 앱이 켜진 횟수(B-37: 자꾸 꺼졌다 켜지는 TV 찾기)
     startedAt: int(r.startedAt, 0, 1e13),                  // 마지막으로 켜진 시각(밀리초, TV 시계)
     upSeconds: int(r.upSeconds, 0, 1e9),                   // 마지막으로 켜진 뒤 지난 초(TV 시계가 틀려도 맞음)
+    screenOff: r.screenOff === true,                       // 화면이 꺼지며 보낸 마지막 보고(B-73). 이 뒤로 보고가 멈춤
+    remoteOff: r.remoteOff === true,                       // 그중 리모컨 전원으로 끈 것(화면 항상 켬이 켜진 TV, B-74)
+    update: str(r.update, 200),                            // 지난 업데이트가 취소·실패한 까닭(M-72). 새 버전이 깔리면 비움
+    newVersion: str(r.newVersion, 40),                     // 서버에 올라와 아직 안 깐 새 버전(M-72)
   }
 }
 

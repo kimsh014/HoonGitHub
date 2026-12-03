@@ -520,8 +520,10 @@ function drawTvDown() {
   })
   $('tvDown').hidden = !down.length
   fill($('tvDown'), down.map(function (d) {
+    // 리모컨 전원으로 끈 TV는 끊긴 것이 아니다(B-73). 플러그를 뽑게 하지 않는다
+    if (d.screenOff) return el('p', { textContent: (d.name || '이름 없는 TV') + ': ' + hhmm(d.lastSeen) + '부터 꺼 둠(리모컨). 켜려면 TV 리모컨의 전원 버튼을 누르세요.' })
     return el('p', { textContent: (d.name || '이름 없는 TV') + '가 ' + hhmm(d.lastSeen) + '부터 끊겼습니다: ' +
-      '보드 전원 플러그를 뽑았다가 10초 뒤 다시 꽂아 주세요. 그래도 안 되면 공유기와 랜선을 확인하세요.' })
+      '먼저 TV 리모컨의 전원 버튼을 눌러 보세요. 그래도 안 나오면 보드 전원 플러그를 뽑았다가 10초 뒤 다시 꽂고, 그래도 안 되면 공유기와 랜선을 확인하세요.' })
   }))
 }
 

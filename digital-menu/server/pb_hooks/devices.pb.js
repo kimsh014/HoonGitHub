@@ -44,7 +44,7 @@ routerAdd("POST", "/api/menuboard/devices/challenge", (e) => {
 })
 
 // 15초마다: 지금 설정을 알리고, 바뀐 설정·재시작·캡처·ADB 지시를 받는다.
-// 본문: { "version": "1.2", "model": "...", "reported": { server, screen, zoom, rotation, brightness, adb, canAdb, rev, usb, width, height } }
+// 본문: { "version": "1.2", "model": "...", "reported": { server, screen, zoom, rotation, brightness, adb, canAdb, rev, usb, width, height, screenOff, remoteOff, update, newVersion … } }
 routerAdd("POST", "/api/menuboard/devices/report", (e) => {
   const lib = require(`${__hooks}/devices_lib.js`)
   const device = lib.deviceByToken(e.app, e.request)

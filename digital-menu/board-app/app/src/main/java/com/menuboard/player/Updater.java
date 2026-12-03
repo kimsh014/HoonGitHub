@@ -82,6 +82,9 @@ final class Updater {
         return info;
     }
 
+    /** 설정 화면이 닫히면 켠다: 받기를 멈추고 설치를 시작하지 않는다(B-72, 나중에 영업 중 메뉴판 위에 확인 창이 뜨지 않게). */
+    static volatile boolean stop;
+
     /** APK를 받아 sha256을 맞춰 본 뒤 설치를 시작한다. 실패하면 이유를, 설치를 시작했으면 null을 돌려준다. */
     static String downloadAndInstall(Context c, String server, Info info) {
         if (info.code <= installedCode(c)) return "이미 최신 버전입니다";
@@ -98,12 +101,17 @@ final class Updater {
                 try (InputStream in = conn.getInputStream(); OutputStream out = new FileOutputStream(apk)) {
                     byte[] buf = new byte[64 * 1024];
                     for (int n; (n = in.read(buf)) > 0; ) {
+                        if (stop) break;
                         md.update(buf, 0, n);
                         out.write(buf, 0, n);
                     }
                 }
             } finally {
                 conn.disconnect();
+            }
+            if (stop) {
+                apk.delete();
+                return "설정 화면을 닫아 업데이트를 멈췄습니다. 영업이 끝난 뒤 설정 화면을 연 채로 다시 설치하세요";
             }
             if (!hex(md.digest()).equals(info.sha256)) {
                 apk.delete();
