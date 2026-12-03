@@ -1069,7 +1069,11 @@ $script:Checks['adb.screen'] = {
     $d = "화면 꺼짐 $to ms($min), 전원 연결 중 켜 둠(stay_on_while_plugged_in) $stay, 잠금 화면 끔(lockscreen.disabled) $lock, 지금 $wake, 잠금 화면 떠 있음 $kg"
     $v = @{ screenOffMs = $to; stayOn = $stay; lockDisabled = $lock; wakefulness = $wake; keyguard = $kg }
     # recordOnly: 리모컨으로 일부러 끈 상태처럼 값만 남길 때(H-68 ①). 판정은 사람이 한다
-    if ($a -and $a.recordOnly) { return (Res 'pass' "$d (기록만)" $v @($file)) }
+    if ($a -and $a.recordOnly) {
+        # 켜져 있으면 리모컨 전원이 대기가 아니라 화면만 끄거나 아무 일도 안 한 것일 수 있다(B-73). 사람이 보도록 '확인 필요'로 남긴다
+        if ($wake -eq 'Awake') { return (Res 'skip' "$d (기록만) — 아직 화면이 켜져 있음(Awake). 리모컨 전원을 눌렀는지 확인하고, 눌렀다면 대기가 아니라 화면만 꺼진 것이니 B-73 메모에 적기" $v @($file)) }
+        return (Res 'pass' "$d (기록만)" $v @($file))
+    }
     if ($wake -ne '?' -and $wake -ne 'Awake') { return (Res 'fail' "$d — 지금 화면이 꺼져 있음(메뉴판이 안 보임)" $v @($file)) }
     if ($stay -ne '7') { return (Res 'fail' "$d — 전원 연결 중 화면 항상 켬이 아님(stay_on_while_plugged_in=$stay, 설치 bat을 다시 돌리거나 앱을 한 번 켜면 7로 맞춤, B-71)" $v @($file)) }
     if ($kg -eq 'true') { return (Res 'fail' "$d — 잠금 화면이 메뉴판을 가림" $v @($file)) }
@@ -1482,10 +1486,11 @@ function Run-Step($item, $step) {
     if ($step.value) {
         $value = Read-Value $step.value
         if ($null -ne $value) {
-            $suggest = 'pass'
+            $suggest = if ($step.value.recordOnly) { '' } else { 'pass' }
             if ($null -ne $step.value.max -and $value -gt [double]$step.value.max) { $suggest = 'fail' }
             if ($null -ne $step.value.min -and $value -lt [double]$step.value.min) { $suggest = 'fail' }
-            Say ("   {0} = {1} → {2}" -f $step.value.label, $value, (Status-Ko $suggest)) (Status-Color $suggest)
+            if ($suggest) { Say ("   {0} = {1} → {2}" -f $step.value.label, $value, (Status-Ko $suggest)) (Status-Color $suggest) }
+            else { Say ("   {0} = {1} (기록만, 판정은 직접)" -f $step.value.label, $value) }
         }
     }
     $v = Ask-Verdict $suggest
