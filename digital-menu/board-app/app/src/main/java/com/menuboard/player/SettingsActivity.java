@@ -130,7 +130,7 @@ public class SettingsActivity extends Activity {
     @Override
     protected void onDestroy() {
         // 받는 중에 설정 화면이 닫히면(뒤로·홈 키) 받기를 멈춘다. 안 그러면 나중에 영업 중 메뉴판 위에 확인 창이 뜬다(B-72)
-        if (busy) Updater.stop = true;
+        if (busy) Updater.cancel();
         super.onDestroy();
     }
 
@@ -184,7 +184,6 @@ public class SettingsActivity extends Activity {
         }
         status.setText("업데이트 확인 중…");
         busy = true;
-        Updater.stop = false;
         new Thread(() -> {
             Updater.Info info = Updater.check(this, s);
             String msg;

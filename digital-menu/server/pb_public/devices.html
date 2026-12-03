@@ -200,7 +200,7 @@ function card(d) {
   var box = el('section')
   var head = el('h2')
   head.appendChild(el('span', d.name + '  '))
-  head.appendChild(el('span', online ? '● 연결됨' : r.screenOff ? '● 꺼 둠(리모컨) (' + ago(d.last_seen) + ')' : '● 끊김 (' + ago(d.last_seen) + ')', online ? 'on' : 'off'))
+  head.appendChild(el('span', online ? '● 연결됨' : r.screenOff && r.remoteOff ? '● 꺼 둠(리모컨) (' + ago(d.last_seen) + ')' : '● 끊김 (' + ago(d.last_seen) + ')', online ? 'on' : 'off'))
   box.appendChild(head)
   box.appendChild(el('div', 'IP ' + d.ip + (d.version ? ' · 앱 ' + d.version : '') + (d.model ? ' · ' + d.model : '') + (r.width ? ' · ' + r.width + '×' + r.height : ''), 'muted'))
   var now = r.screen == null ? '아직 이 TV의 설정 보고가 없습니다.'
