@@ -26,7 +26,7 @@ for (const it of tests.items) {
     ns.add(s.n)
     if (s.auto && !checks.has(s.auto)) errors.push(`${it.id} ${s.n}: 자동 검사 '${s.auto}' 가 hw-test.ps1 에 없음`)
     if (!s.auto && !(s.do || '').trim() && !s.reboot) errors.push(`${it.id} ${s.n}: 할 일도 자동 검사도 없음`)
-    if (s.value && s.value.max === undefined && s.value.min === undefined) errors.push(`${it.id} ${s.n}: value 에 max/min 없음`)
+    if (s.value && s.value.max === undefined && s.value.min === undefined && !s.value.recordOnly) errors.push(`${it.id} ${s.n}: value 에 max/min 없음`)
   }
 }
 const planned = new Set()
