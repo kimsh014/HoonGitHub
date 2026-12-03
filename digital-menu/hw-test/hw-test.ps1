@@ -1059,7 +1059,7 @@ $script:Checks['adb.screen'] = {
     $stay = (Sh 'settings get global stay_on_while_plugged_in').Trim()
     $lock = (Sh 'settings get secure lockscreen.disabled').Trim()
     $pw = Sh 'dumpsys power'
-    $file = Ev 'tv-dumpsys-power.txt'; [IO.File]::WriteAllText($file, $pw, $Utf8)
+    $file = Ev "$($script:CurStep)-dumpsys-power.txt"; [IO.File]::WriteAllText($file, $pw, $Utf8)
     $wake = if ($pw -match 'mWakefulness=(\S+)') { $Matches[1] } else { '?' }
     # 안드로이드 11은 잠금 화면 끔이 secure 설정에 없을 수 있어, 지금 잠금 화면이 떠 있는지도 본다
     $win = Sh 'dumpsys window policy'
@@ -1067,7 +1067,9 @@ $script:Checks['adb.screen'] = {
     $ms = 0L; $min = '?'
     if ([int64]::TryParse($to, [ref]$ms)) { $min = if ($ms -ge 2147483647 -or $ms -lt 0) { '안 꺼짐' } else { "$([math]::Round($ms / 60000, 1))분" } }
     $d = "화면 꺼짐 $to ms($min), 전원 연결 중 켜 둠(stay_on_while_plugged_in) $stay, 잠금 화면 끔(lockscreen.disabled) $lock, 지금 $wake, 잠금 화면 떠 있음 $kg"
-    $v = @{ screenOffMs = $to; stayOn = $stay; lockDisabled = $lock; wakefulness = $wake }
+    $v = @{ screenOffMs = $to; stayOn = $stay; lockDisabled = $lock; wakefulness = $wake; keyguard = $kg }
+    # recordOnly: 리모컨으로 일부러 끈 상태처럼 값만 남길 때(H-68 ①). 판정은 사람이 한다
+    if ($a -and $a.recordOnly) { return (Res 'pass' "$d (기록만)" $v @($file)) }
     if ($wake -ne '?' -and $wake -ne 'Awake') { return (Res 'fail' "$d — 지금 화면이 꺼져 있음(메뉴판이 안 보임)" $v @($file)) }
     if ($stay -ne '7') { return (Res 'fail' "$d — 전원 연결 중 화면 항상 켬이 아님(stay_on_while_plugged_in=$stay, 설치 bat을 다시 돌리거나 앱을 한 번 켜면 7로 맞춤, B-71)" $v @($file)) }
     if ($kg -eq 'true') { return (Res 'fail' "$d — 잠금 화면이 메뉴판을 가림" $v @($file)) }
