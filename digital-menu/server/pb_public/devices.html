@@ -142,7 +142,7 @@ function load() {
     var store = res.items.length && res.items.every(function (x) { return x.store === res.items[0].store }) ? res.items[0].store : null
     if (!store) screens = null
     var board = store ? api.getBoard(store).then(function (b) { screens = b.screens }, function () { screens = null }) : null
-    var app = latestApp ? null : loadLatestApp() // 처음 한 번만 읽는다(새로 고치면 다시)
+    var app = latestTried ? null : loadLatestApp() // 처음 한 번만 읽는다(없어도 다시 묻지 않음, 새로 고치면 다시)
     return Promise.all([board, app]).then(function () { allDevices = res.items; draw(res.items) })
   }) })
 }
@@ -195,8 +195,9 @@ function draw(devices) {
 }
 
 // 서버에 올라온 TV 앱 판(M-72). 없거나 못 읽으면 null
-var latestApp = null
+var latestApp = null, latestTried = false
 function loadLatestApp() {
+  latestTried = true
   return fetch('/updates/board-app.json', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null })
     .then(function (j) { latestApp = j && typeof j.versionName === 'string' ? j : null }, function () { latestApp = null })
 }
