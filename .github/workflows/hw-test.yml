@@ -16,6 +16,9 @@ on:
     branches: ['claude/**']
     paths:
       - 'digital-menu/hw-test/**'
+      - 'digital-menu/server/pb_hooks/**'
+      - 'digital-menu/server/pb_migrations/**'
+      - 'digital-menu/server/check_devices.js'
       - '.github/workflows/hw-test.yml'
   workflow_dispatch:
 
