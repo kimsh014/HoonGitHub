@@ -7,6 +7,7 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.util.Log;
 
 import org.json.JSONObject;
 
@@ -82,12 +83,21 @@ final class Updater {
         return info;
     }
 
+    /** 받기 번호. 설정 화면이 닫히면(cancel) 올려, 받던 것을 멈추고 설치를 시작하지 않는다(B-72, 나중에 영업 중 메뉴판 위에 확인 창이 뜨지 않게).
+     *  새로 받기를 시작해도 번호가 바뀌므로, 닫았다 바로 다시 눌러도 앞의 받기가 확실히 멈춘다(M-70). */
+    private static final java.util.concurrent.atomic.AtomicInteger run = new java.util.concurrent.atomic.AtomicInteger();
+
+    static void cancel() {
+        run.incrementAndGet();
+    }
+
     /** APK를 받아 sha256을 맞춰 본 뒤 설치를 시작한다. 실패하면 이유를, 설치를 시작했으면 null을 돌려준다. */
     static String downloadAndInstall(Context c, String server, Info info) {
         if (info.code <= installedCode(c)) return "이미 최신 버전입니다";
         if (!canInstall(c))
             return "설치 권한이 없습니다. '앱 설치 허용'을 먼저 켜 주세요";
-        File apk = new File(c.getCacheDir(), "update.apk");
+        int my = run.incrementAndGet();
+        File apk = new File(c.getCacheDir(), "update-" + my + ".apk");
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
             HttpURLConnection conn = (HttpURLConnection) new URL("http://" + server + "/updates/" + info.apk).openConnection();
@@ -98,12 +108,17 @@ final class Updater {
                 try (InputStream in = conn.getInputStream(); OutputStream out = new FileOutputStream(apk)) {
                     byte[] buf = new byte[64 * 1024];
                     for (int n; (n = in.read(buf)) > 0; ) {
+                        if (run.get() != my) break;
                         md.update(buf, 0, n);
                         out.write(buf, 0, n);
                     }
                 }
             } finally {
                 conn.disconnect();
+            }
+            if (run.get() != my) {
+                apk.delete();
+                return "설정 화면을 닫아 업데이트를 멈췄습니다. 영업이 끝난 뒤 설정 화면을 연 채로 다시 설치하세요";
             }
             if (!hex(md.digest()).equals(info.sha256)) {
                 apk.delete();
@@ -113,7 +128,8 @@ final class Updater {
             return null;
         } catch (Exception e) {
             apk.delete();
-            return "업데이트 실패: " + e.getMessage();
+            Log.w("MenuBoard", "업데이트 받기 실패", e); // 영어 문구는 기록에만(M-72)
+            return "POS기(서버)에서 업데이트를 받지 못했습니다. 영업이 끝난 뒤 다시 누르세요";
         }
     }
 

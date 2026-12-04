@@ -200,7 +200,7 @@ function card(d) {
   var box = el('section')
   var head = el('h2')
   head.appendChild(el('span', d.name + '  '))
-  head.appendChild(el('span', online ? '● 연결됨' : '● 끊김 (' + ago(d.last_seen) + ')', online ? 'on' : 'off'))
+  head.appendChild(el('span', online ? '● 연결됨' : r.screenOff && r.remoteOff ? '● 꺼 둠(리모컨) (' + ago(d.last_seen) + ')' : '● 끊김 (' + ago(d.last_seen) + ')', online ? 'on' : 'off'))
   box.appendChild(head)
   box.appendChild(el('div', 'IP ' + d.ip + (d.version ? ' · 앱 ' + d.version : '') + (d.model ? ' · ' + d.model : '') + (r.width ? ' · ' + r.width + '×' + r.height : ''), 'muted'))
   var now = r.screen == null ? '아직 이 TV의 설정 보고가 없습니다.'
@@ -208,6 +208,9 @@ function card(d) {
   if (want && d.rev > (r.rev || 0)) now += '  (바꾼 설정 적용 기다리는 중)'
   box.appendChild(el('div', now, 'muted'))
   // 오늘 여러 번 다시 켜진 TV(B-37): 메모리 부족·전원 불안정을 의심한다
+  // 업데이트(M-72): 지난번에 취소·실패했거나, 서버에 새 버전이 있는데 아직 안 깔림
+  if (r.update) box.appendChild(el('div', '지난 업데이트: ' + r.update, 'off'))
+  if (r.newVersion) box.appendChild(el('div', '새 버전 ' + r.newVersion + '이 있습니다. 영업이 끝난 뒤 TV 설정 화면에서 [업데이트 확인·설치]를 누르세요', 'muted'))
   if (r.starts > 1) box.appendChild(el('div', '오늘 ' + r.starts + '번 켜짐' + (r.upSeconds != null ? ' · 마지막으로 켜진 때 ' + ago(d.last_seen - r.upSeconds) : '') +
     (r.starts >= 4 ? ' — 자꾸 다시 켜집니다. 전원 어댑터·플러그를 확인하고, 계속되면 A/S에 알려 주세요' : ''), r.starts >= 4 ? 'off' : 'muted'))
   if (r.note) box.appendChild(el('div', '알림: ' + r.note, 'off'))
@@ -342,7 +345,7 @@ function card(d) {
   cmds.appendChild(restart)
 
   var left = d.adb_until - Math.floor(Date.now() / 1000)
-  var adbState = !r.canAdb ? 'A/S 연결: 권한 없음(설치 bat 필요)'
+  var adbState = !r.canAdb ? 'A/S 연결: 설치가 덜 됐습니다. A/S에 연락하세요'
     : left > 0 ? 'A/S 연결: 열림 (' + Math.ceil(left / 60) + '분 남음' + (r.adb ? '' : ', TV 반영 기다리는 중') + ')'
     : 'A/S 연결: 잠금' + (r.adb ? ' (TV 반영 기다리는 중)' : '')
   cmds.appendChild(el('span', adbState, left > 0 ? 'on' : 'muted'))

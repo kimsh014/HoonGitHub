@@ -435,7 +435,13 @@ async function main(browser) {
   await send('PATCH', `/api/collections/devices/records/${tv.id}`, { last_seen: Math.floor(Date.now() / 1000) - 300 }, su)
   await page.reload()
   await page.locator('#tvDown', { hasText: '카운터 TV가' }).waitFor({ timeout: 10000 })
-  assert.match(await page.textContent('#tvDown'), /부터 끊겼습니다: 보드 전원 플러그를 뽑았다가 10초 뒤/)
+  assert.match(await page.textContent('#tvDown'), /부터 끊겼습니다: 먼저 TV 리모컨의 전원 버튼을 눌러 보세요\. 그래도 안 나오면 보드 전원 플러그를 뽑았다가 10초 뒤/)
+  // 리모컨 전원으로 끈 TV(화면이 꺼지며 보낸 마지막 보고)는 끊김이 아니라 "꺼 둠"으로(B-73)
+  await send('PATCH', `/api/collections/devices/records/${tv.id}`, { reported: { screen: 1, screenOff: true, remoteOff: true } }, su)
+  await page.reload()
+  await page.locator('#tvDown', { hasText: '꺼 둠(리모컨)' }).waitFor({ timeout: 10000 })
+  assert.match(await page.textContent('#tvDown'), /리모컨의 전원 버튼을 누르세요\. 그래도 안 나오면 보드 전원 플러그/)
+  assert.doesNotMatch(await page.textContent('#tvDown'), /끊겼습니다/)
 
   // ── POS기에서 비밀번호를 바꾸면 다음 로그인 때 알림 (R-13), 로그인 화면의 "이 서버" (M-41) ──
   await call('POST', '/api/menuboard/local-reset', { email: EMAIL, password: 'changed-pass-1' })
