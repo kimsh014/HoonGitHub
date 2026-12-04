@@ -1,7 +1,8 @@
 // TV 원격 관리(pb_hooks/devices.pb.js)를 검사한다. 사용: node check_devices.js
 // 임시 폴더로 빈 서버(127.0.0.1:8093)를 잠깐 띄워 검사하므로 켜 둔 서버(8090)는 건드리지 않는다.
 // 확인하는 것: TV 등록·보고, 토큰 없이/틀린 토큰으로 막힘, 설정 바꾸기와 검사, 재시작·캡처·A/S 연결 요청,
-// 캡처 사진 올리기, 남의 매장 TV는 못 봄, TV를 지우면 그 토큰은 못 씀, A/S 연결은 A/S 관리자만 엶.
+// 캡처 사진 올리기, 이상한 보고 값(꺾쇠·줄바꿈·긴 글)은 글자 그대로 잘라 저장, 매장 계정 직접 수정 거절(H-69 ⑥),
+// 남의 매장 TV는 못 봄, TV를 지우면 그 토큰은 못 씀, A/S 연결은 A/S 관리자만 엶.
 const assert = require('assert')
 const fs = require('fs')
 const os = require('os')
@@ -85,6 +86,39 @@ async function main() {
   assert.strictEqual(row.reported.server, '192.168.0.10:8090')
   await fails('로그인 없이 목록은 비어 있음', 200, 'GET', '/api/collections/devices/records').then((d) => assert.strictEqual(d.items.length, 0))
   await fails('관리 화면에서 직접 고치기 막힘', 403, 'PATCH', `/api/collections/devices/records/${reg.id}`, { adb_until: 9999999999 }, owner)
+
+  // ── 이상한 보고 값(H-69 ⑥, M-72): 꺾쇠·따옴표·줄바꿈은 글자 그대로 저장하고, 업데이트 결과 200자·새 버전 40자에서 자른다 ──
+  const weird = '<img src=x onerror="alert(1)">\'"&amp;</div>\n둘째 줄\r\n<script>x</script>'
+  const longUpdate = weird + '가'.repeat(300)
+  const longVersion = weird + '1.6 (8)'.repeat(10)
+  await ok('이상한 보고', 'POST', '/api/menuboard/devices/report',
+    { reported: { rev: 0, screen: 1, update: longUpdate, newVersion: longVersion, usb: 5, note: ['x'], server: '<b>' } }, tv)
+  let w = (await ok('이상한 보고 확인', 'GET', `/api/collections/devices/records/${reg.id}`, null, owner)).reported
+  assert.strictEqual(w.update, longUpdate.slice(0, 200), '업데이트 결과가 글자 그대로 200자에서 잘리지 않음')
+  assert.strictEqual(w.newVersion, longVersion.slice(0, 40), '새 버전이 글자 그대로 40자에서 잘리지 않음')
+  assert.ok(w.update.includes('<img src=x onerror="alert(1)">') && w.update.includes('\n둘째 줄'), '꺾쇠·따옴표·줄바꿈이 바뀌어 저장됨')
+  assert.deepStrictEqual([w.usb, w.note], ['', ''], '글이 아닌 값은 빈 글로')
+  assert.strictEqual(w.server, '<b>') // 서버 주소 칸도 글자 그대로(카드는 textContent로만 그림)
+  // 자르는 자리에 이모지가 걸려도(반쪽 글자) 저장·목록이 깨지지 않는다
+  await ok('이모지 경계 보고', 'POST', '/api/menuboard/devices/report', { reported: { rev: 0, update: 'a'.repeat(199) + '😀끝', newVersion: 'b'.repeat(39) + '😀' } }, tv)
+  w = (await ok('이모지 경계 확인', 'GET', '/api/collections/devices/records', null, owner)).items[0].reported
+  assert.ok(w.update.startsWith('a'.repeat(199)) && w.update.length <= 200, `update ${JSON.stringify(w.update.slice(195))}`)
+  assert.ok(w.newVersion.startsWith('b'.repeat(39)) && w.newVersion.length <= 40, `newVersion ${JSON.stringify(w.newVersion.slice(35))}`)
+  // TV 관리 카드는 보고 값을 textContent로만 넣는다(HTML로 해석하지 않음, 글자 그대로 보임)
+  const devHtml = fs.readFileSync(path.join(__dirname, 'pb_public', 'devices.html'), 'utf8')
+  assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(devHtml), 'devices.html이 HTML 문자열로 화면을 그림(보고 값이 HTML로 해석될 수 있음)')
+  assert.match(devHtml, /el\('div', '지난 업데이트: ' \+ r\.update/, '카드의 업데이트 결과 줄을 찾지 못함')
+  assert.match(devHtml, /function el\(tag, text, cls\) \{[^}]*textContent = text/, 'el()이 textContent를 쓰지 않음')
+  // 매장 계정은 devices 기록을 직접 만들거나 고치지 못한다(보고·설정은 정해진 경로로만)
+  for (const [what, body] of [['보고 값', { reported: { update: '사장님이 고침' } }], ['이름', { name: '직접' }], ['설정', { desired: { screen: 3 } }],
+    ['토큰 해시', { token_hash: 'x' }], ['매장', { store: 'x' }], ['마지막 보고 시각', { last_seen: 1 }]]) {
+    await fails(`매장 계정이 ${what} 직접 고치기`, 403, 'PATCH', `/api/collections/devices/records/${reg.id}`, body, owner)
+  }
+  await fails('매장 계정이 TV 기록 직접 만들기', 403, 'POST', '/api/collections/devices/records', { store: sid, name: '가짜 TV', token_hash: 'x' }, owner)
+  await fails('로그인 없이 TV 기록 고치기', 403, 'PATCH', `/api/collections/devices/records/${reg.id}`, { name: '익명' })
+  await fails('TV 토큰으로 TV 기록 고치기', 403, 'PATCH', `/api/collections/devices/records/${reg.id}`, { name: 'TV가' }, tv)
+  w = (await ok('직접 고치기 뒤 확인', 'GET', `/api/collections/devices/records/${reg.id}`, null, owner))
+  assert.ok(w.reported.update !== '사장님이 고침' && w.name !== '직접', '거절됐는데 바뀜')
 
   // ── 설정 바꾸기 ──
   await fails('로그인 없이 설정', 401, 'POST', `/api/menuboard/devices/${reg.id}/config`, { screen: 2 })
@@ -204,7 +238,7 @@ async function run() {
       await sleep(100)
     }
     await main()
-    console.log('OK: TV 등록·보고, 설정 바꾸기, 재시작·캡처·A/S 연결 요청, 캡처 사진, 매장 구분, TV 지우기, 서버가 TV를 아는지 증명(R-7②), 켜진 횟수·화면 꺼짐·업데이트 결과 보고(B-37·B-73·M-72) 모두 설계대로입니다.')
+    console.log('OK: TV 등록·보고, 설정 바꾸기, 재시작·캡처·A/S 연결 요청, 캡처 사진, 매장 구분, TV 지우기, 서버가 TV를 아는지 증명(R-7②), 켜진 횟수·화면 꺼짐·업데이트 결과 보고(B-37·B-73·M-72), 이상한 보고 값 글자 그대로·자르기와 매장 계정 직접 수정 거절(H-69 ⑥) 모두 설계대로입니다.')
   } catch (err) {
     failed = true
     console.error(err)
