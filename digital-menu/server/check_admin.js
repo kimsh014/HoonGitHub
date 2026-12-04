@@ -411,6 +411,11 @@ async function main(browser) {
   await card.getByRole('button', { name: '설정 보내기' }).click()
   await page.waitForFunction(() => document.getElementById('msg').textContent.indexOf('설정을 보내지 않았습니다') >= 0, null, { timeout: 10000 })
   assert.match(dialogs[dialogs.length - 1], /5번 화면이 없습니다\. 이 TV에는 메뉴 대신 매장 이름만 나옵니다/)
+  // 1.4 이하 TV는 새 버전을 보고하지 않으므로 화면이 서버에 올라온 판과 견준다(M-72)
+  await page.route('**/updates/board-app.json', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ versionCode: 8, versionName: '1.6', apk: 'menuboard-player-8.apk', sha256: '0'.repeat(64) }) }))
+  await page.reload()
+  await card.locator('div', { hasText: '새 버전 1.6이 있습니다' }).first().waitFor({ timeout: 10000 })
+  await page.unroute('**/updates/board-app.json')
   // A/S 관리자 로그인(B-62): 매장 로그인 없이 TV 목록, 저장하지 않음, 로그아웃하면 끝
   const suPage = await page.context().browser().newPage()
   await suPage.goto(BASE + '/devices.html')
@@ -442,6 +447,13 @@ async function main(browser) {
   await page.locator('#tvDown', { hasText: '꺼 둠(리모컨)' }).waitFor({ timeout: 10000 })
   assert.match(await page.textContent('#tvDown'), /리모컨의 전원 버튼을 누르세요\. 그래도 안 나오면 보드 전원 플러그/)
   assert.doesNotMatch(await page.textContent('#tvDown'), /끊겼습니다/)
+  // TV 관리 카드도 같은 기준: 한나절 안이면 '꺼 둠(리모컨)', 넘으면 '끊김(마지막: 꺼 둠)'(B-75)
+  await page.goto(BASE + '/devices.html')
+  await page.locator('section', { hasText: '카운터 TV' }).locator('h2', { hasText: '꺼 둠(리모컨)' }).waitFor({ timeout: 10000 })
+  await send('PATCH', `/api/collections/devices/records/${tv.id}`, { last_seen: Math.floor(Date.now() / 1000) - 13 * 3600 }, su)
+  await page.reload()
+  await page.locator('section', { hasText: '카운터 TV' }).locator('h2', { hasText: '마지막: 꺼 둠' }).waitFor({ timeout: 10000 })
+  await page.goto(BASE + '/admin.html')
 
   // ── POS기에서 비밀번호를 바꾸면 다음 로그인 때 알림 (R-13), 로그인 화면의 "이 서버" (M-41) ──
   await call('POST', '/api/menuboard/local-reset', { email: EMAIL, password: 'changed-pass-1' })

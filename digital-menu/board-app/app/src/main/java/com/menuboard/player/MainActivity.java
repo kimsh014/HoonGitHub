@@ -112,6 +112,7 @@ public class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         // 감시가 다시 띄웠을 때 화면이 꺼져 있거나 잠금 화면이면 켜고 그 위에 뜬다(B-71).
         // 단, 사람이 리모컨 전원으로 꺼 둔 TV는 켜지 않는다(B-74: 밤에 앱이 다시 떠도 TV가 저절로 켜지지 않게)
+        syncScreenState(); // 꺼 둔 동안 앱이 죽고 사람이 화면을 켠 뒤 다시 뜬 경우 옛 기록을 지운다(B-78)
         setTurnScreenOn(!prefs.getBoolean("remoteOff", false));
         setShowWhenLocked(true);
         Remote.keepScreenOn(this);
@@ -192,6 +193,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         resumed = true;
+        syncScreenState();
         applyLook();
         start();
         showNotice();
@@ -811,6 +813,16 @@ public class MainActivity extends Activity {
         IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_OFF);
         f.addAction(Intent.ACTION_SCREEN_ON);
         registerReceiver(screenReceiver, f);
+    }
+
+    /** 화면 꺼짐 기록(screenOff·remoteOff)을 실제 화면 상태에 맞춘다. 화면 꺼짐·켜짐 알림은 앱이 살아 있을 때만 받으므로,
+     *  리모컨으로 꺼 둔 동안 앱이 죽고 사람이 화면을 켠 뒤 감시가 앱을 다시 띄우면 기록이 남는다(B-78). 켜져 있으면 지운다. */
+    private void syncScreenState() {
+        android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+        if (pm != null && pm.isInteractive() && (prefs.getBoolean("screenOff", false) || prefs.getBoolean("remoteOff", false))) {
+            prefs.edit().remove("screenOff").remove("remoteOff").commit();
+            setTurnScreenOn(true);
+        }
     }
 
     /** 화면이 꺼질 때 한 번만 보고한다. 받은 할 일은 처리하지 않는다(다시 켜지면 평소 보고가 처리). */

@@ -142,7 +142,8 @@ function load() {
     var store = res.items.length && res.items.every(function (x) { return x.store === res.items[0].store }) ? res.items[0].store : null
     if (!store) screens = null
     var board = store ? api.getBoard(store).then(function (b) { screens = b.screens }, function () { screens = null }) : null
-    return Promise.resolve(board).then(function () { allDevices = res.items; draw(res.items) })
+    var app = latestTried ? null : loadLatestApp() // 처음 한 번만 읽는다(없어도 다시 묻지 않음, 새로 고치면 다시)
+    return Promise.all([board, app]).then(function () { allDevices = res.items; draw(res.items) })
   }) })
 }
 // 이 TV가 띄우는(띄울) 화면 번호. 보낸 설정이 아직 반영 전이면 보낸 값(메뉴판 수정 화면의 listDevices와 같은 기준)
@@ -193,14 +194,35 @@ function draw(devices) {
   devices.forEach(function (d) { list.appendChild(card(d)) })
 }
 
+// 서버에 올라온 TV 앱 판(M-72). 없거나 못 읽으면 null
+var latestApp = null, latestTried = false
+function loadLatestApp() {
+  latestTried = true
+  return fetch('/updates/board-app.json', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null })
+    .then(function (j) { latestApp = j && typeof j.versionName === 'string' ? j : null }, function () { latestApp = null })
+}
+// '1.10'이 '1.9'보다 크다. 숫자가 아닌 판 이름은 견주지 않는다
+function newerName(a, b) {
+  if (!/^\d+(\.\d+)*$/.test(a) || !/^\d+(\.\d+)*$/.test(b)) return false
+  var x = a.split('.'), y = b.split('.')
+  for (var i = 0; i < Math.max(x.length, y.length); i++) {
+    var p = +(x[i] || 0), q = +(y[i] || 0)
+    if (p !== q) return p > q
+  }
+  return false
+}
+
 function card(d) {
   var r = d.reported || {}
   var want = d.desired || {}
   var online = serverNow() - d.last_seen < 45
+  // 리모컨으로 끈 TV(B-73). 한나절 넘게 소식이 없으면 '꺼 둠'으로 덮지 않는다(B-75, 수정 화면과 같은 기준)
+  var remoteOff = r.screenOff && r.remoteOff
+  var offFresh = remoteOff && serverNow() - d.last_seen < 12 * 3600
   var box = el('section')
   var head = el('h2')
   head.appendChild(el('span', d.name + '  '))
-  head.appendChild(el('span', online ? '● 연결됨' : r.screenOff && r.remoteOff ? '● 꺼 둠(리모컨) (' + ago(d.last_seen) + ')' : '● 끊김 (' + ago(d.last_seen) + ')', online ? 'on' : 'off'))
+  head.appendChild(el('span', online ? '● 연결됨' : offFresh ? '● 꺼 둠(리모컨) (' + ago(d.last_seen) + ')' : '● 끊김 (' + ago(d.last_seen) + (remoteOff ? ', 마지막: 꺼 둠' : '') + ')', online ? 'on' : 'off'))
   box.appendChild(head)
   box.appendChild(el('div', 'IP ' + d.ip + (d.version ? ' · 앱 ' + d.version : '') + (d.model ? ' · ' + d.model : '') + (r.width ? ' · ' + r.width + '×' + r.height : ''), 'muted'))
   var now = r.screen == null ? '아직 이 TV의 설정 보고가 없습니다.'
@@ -210,7 +232,9 @@ function card(d) {
   // 오늘 여러 번 다시 켜진 TV(B-37): 메모리 부족·전원 불안정을 의심한다
   // 업데이트(M-72): 지난번에 취소·실패했거나, 서버에 새 버전이 있는데 아직 안 깔림
   if (r.update) box.appendChild(el('div', '지난 업데이트: ' + r.update, 'off'))
-  if (r.newVersion) box.appendChild(el('div', '새 버전 ' + r.newVersion + '이 있습니다. 영업이 끝난 뒤 TV 설정 화면에서 [업데이트 확인·설치]를 누르세요', 'muted'))
+  // 1.4 이하 TV는 새 버전을 보고하지 않으므로, 서버에 올라온 판(/updates/board-app.json)과 앱 판을 여기서도 견준다
+  var newer = r.newVersion || (latestApp && d.version && newerName(latestApp.versionName, d.version) ? latestApp.versionName : '')
+  if (newer) box.appendChild(el('div', '새 버전 ' + newer + '이 있습니다. 영업이 끝난 뒤 TV 설정 화면에서 [업데이트 확인·설치]를 누르세요', 'muted'))
   if (r.starts > 1) box.appendChild(el('div', '오늘 ' + r.starts + '번 켜짐' + (r.upSeconds != null ? ' · 마지막으로 켜진 때 ' + ago(d.last_seen - r.upSeconds) : '') +
     (r.starts >= 4 ? ' — 자꾸 다시 켜집니다. 전원 어댑터·플러그를 확인하고, 계속되면 A/S에 알려 주세요' : ''), r.starts >= 4 ? 'off' : 'muted'))
   if (r.note) box.appendChild(el('div', '알림: ' + r.note, 'off'))
@@ -320,7 +344,7 @@ function card(d) {
 
   // 명령
   // 끊긴 TV(B-60): 보낸 설정·되돌리기는 다시 연결되면 반영되고, 다시 켜기는 보내지 않는다
-  if (!online) box.appendChild(el('div', '이 TV는 꺼져 있거나 연결이 끊겨 있습니다. 설정·되돌리기는 다시 켜지면 반영되고, [메뉴판 앱 다시 켜기]는 쓸 수 없습니다. 밤에 꺼 둔 TV는 지우지 마세요(보드를 바꿔 같은 자리에 새 TV가 따로 보일 때만 옛 TV를 지웁니다).', 'off'))
+  if (!online) box.appendChild(el('div', '이 TV는 꺼져 있거나 연결이 끊겨 있습니다. 설정·되돌리기는 다시 켜지면 반영되고, [메뉴판 앱 다시 켜기]는 쓸 수 없습니다. 밤에 꺼 둔 TV는 지우지 마세요. 보드를 바꿨다면(같은 자리에 새 TV가 따로 보이면) 옛 TV는 지우세요.', 'off'))
   var cmds = el('div', null, 'row')
   var shotBtn = el('button', '지금 화면 보기')
   shotBtn.onclick = function () {
@@ -360,7 +384,7 @@ function card(d) {
   var del = el('button', '목록에서 지우기')
   del.onclick = function () {
     if (!confirm(d.name + '을(를) 목록에서 지울까요? 이름·설정 기록·되돌릴 설정이 사라지고, 그 TV가 다시 켜지면 새 이름으로 다시 나타납니다.' +
-      (online ? '' : '\n꺼 둔 TV라면 지우지 마세요. 보드를 바꿔 새 TV가 따로 보일 때만 지웁니다.'))) return
+      (online ? '' : '\n꺼 둔 TV라면 지우지 마세요. 보드를 바꿨다면(새 TV가 따로 보이면) 옛 TV는 지우세요.'))) return
     call('DELETE', '/api/collections/devices/records/' + encodeURIComponent(d.id)).then(function () { say('지웠습니다.'); load() })
       .catch(function (err) { say('지우기 실패: ' + err.message) })
   }
